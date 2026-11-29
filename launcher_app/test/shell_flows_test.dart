@@ -125,6 +125,11 @@ class _FakeLibrary implements LibraryMirrorModule, AutoInstallLibrary {
   @override
   void clearDownloadSizeProbe() {}
 
+  bool otzariaUpdatesLibrary = false;
+
+  @override
+  Future<bool> canHandOffToOtzaria() async => otzariaUpdatesLibrary;
+
   @override
   Future<void> update() async {
     log.add('update library');
@@ -1516,6 +1521,14 @@ void main() {
         'update library',
       ]);
       expect(app.installedWithWizard, isFalse);
+    });
+
+    test('a DB update Otzaria applies itself is left to "update here"',
+        () async {
+      library.otzariaUpdatesLibrary = true;
+
+      expect(await autoInstall().run(enabled: true), isFalse);
+      expect(log, isNot(contains('update library')));
     });
 
     test('disabled: nothing is checked or installed', () async {
