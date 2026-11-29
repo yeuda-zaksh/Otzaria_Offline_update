@@ -174,6 +174,15 @@ class LibraryModulePort
   }
 
   @override
+  Future<bool> canHandOffToOtzaria() => _library.canUpdateViaOtzaria();
+
+  @override
+  void stopWaitingForOtzaria() => _library.stopWaitingForOtzaria();
+
+  @override
+  Future<LibraryHandoffEnd> handOffToOtzaria() => _library.updateViaOtzaria();
+
+  @override
   String? get semanticOpenNote => _library.semanticOpenNote;
 
   @override

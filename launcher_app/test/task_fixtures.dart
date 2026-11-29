@@ -225,6 +225,22 @@ final Map<String, UpdateHereTask> updateScenarios = {
       GuidanceItem.app: StageOutcome.stillOpen,
     },
   ),
+  'libByOtzaria': const UpdateHereTask(
+    phase: UpdateHereTaskPhase.running,
+    stages: [GuidanceItem.library, GuidanceItem.app],
+    libraryVersion: 27,
+    libraryByOtzaria: true,
+  ),
+  'libDeclined': const UpdateHereTask(
+    phase: UpdateHereTaskPhase.cancelledByUser,
+    stages: [GuidanceItem.library, GuidanceItem.app],
+    outcomes: {GuidanceItem.library: StageOutcome.declined},
+  ),
+  'libUnconfirmed': const UpdateHereTask(
+    phase: UpdateHereTaskPhase.cancelledByUser,
+    stages: [GuidanceItem.library, GuidanceItem.app],
+    outcomes: {GuidanceItem.library: StageOutcome.stoppedWaiting},
+  ),
   'wizardClosed': const UpdateHereTask(
     phase: UpdateHereTaskPhase.cancelledByUser,
     stages: [GuidanceItem.library, GuidanceItem.app],

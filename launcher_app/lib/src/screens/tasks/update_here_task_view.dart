@@ -157,7 +157,9 @@ class UpdateHereTaskView extends StatelessWidget {
               ),
             GuidanceItem.library => (
                 first ? t.installingLibrary : t.updatingLibrary,
-                t.libraryBody(minutes?.low, minutes?.high),
+                task.libraryByOtzaria
+                    ? t.libraryByOtzariaBody
+                    : t.libraryBody(minutes?.low, minutes?.high),
               ),
             GuidanceItem.plugins || null => (t.sendingPlugins, t.pluginsBody),
           };
@@ -297,6 +299,17 @@ class UpdateHereTaskView extends StatelessWidget {
                         style: AppTextStyles.meta.copyWith(
                           color: cs.onSurfaceVariant,
                         ),
+                      ),
+                    ],
+                    if (task.libraryByOtzaria) ...[
+                      const SizedBox(height: 6),
+                      TextLink(
+                        key: ShellKeys.taskStopWaiting,
+                        text: t.stopWaiting,
+                        style: AppTextStyles.meta,
+                        onTap: task.stopWaitingRequested
+                            ? null
+                            : actions.onStopWaiting,
                       ),
                     ],
                   ],
@@ -612,33 +625,44 @@ class UpdateHereTaskView extends StatelessWidget {
     final appOutcome = task.outcomes[GuidanceItem.app];
     final libraryDone =
         task.outcomes[GuidanceItem.library] == StageOutcome.done;
+    // אוצריא מעדכנת את הספרייה בעצמה: ביטול בחלון שלה, או שתיקה ממנה.
+    final libraryOutcome = atStage == GuidanceItem.library
+        ? task.outcomes[GuidanceItem.library]
+        : null;
+    final declined = libraryOutcome == StageOutcome.declined;
+    final unconfirmed = libraryOutcome == StageOutcome.stoppedWaiting;
     // לא ידוע אם ההתקנה הסתיימה — הבדיקה בבית, לא "נסה שוב" שיפתח אשף נוסף
     // מעל הפתוח.
-    final unknown = wizard &&
-        (appOutcome == StageOutcome.stoppedWaiting ||
-            appOutcome == StageOutcome.stillOpen);
-    final (title, body) = !wizard
-        ? (t.stoppedTitle, t.stoppedBody)
-        : switch (appOutcome) {
-            StageOutcome.stoppedWaiting => (
-                t.stoppedWaitingTitle,
-                t.stoppedWaitingBody(
-                  firstInstall: task.firstInstall,
-                  libraryDone: libraryDone,
-                ),
-              ),
-            StageOutcome.stillOpen => (
-                t.wizardStillOpenTitle,
-                t.wizardStillOpenBody,
-              ),
-            _ => (
-                t.wizardClosedTitle,
-                t.wizardClosedBody(
-                  firstInstall: task.firstInstall,
-                  libraryDone: libraryDone,
-                ),
-              ),
-          };
+    final unknown = unconfirmed ||
+        wizard &&
+            (appOutcome == StageOutcome.stoppedWaiting ||
+                appOutcome == StageOutcome.stillOpen);
+    final (title, body) = declined
+        ? (t.libraryDeclinedTitle, t.libraryDeclinedBody)
+        : unconfirmed
+            ? (t.libraryUnconfirmedTitle, t.libraryUnconfirmedBody)
+            : !wizard
+                ? (t.stoppedTitle, t.stoppedBody)
+                : switch (appOutcome) {
+                    StageOutcome.stoppedWaiting => (
+                        t.stoppedWaitingTitle,
+                        t.stoppedWaitingBody(
+                          firstInstall: task.firstInstall,
+                          libraryDone: libraryDone,
+                        ),
+                      ),
+                    StageOutcome.stillOpen => (
+                        t.wizardStillOpenTitle,
+                        t.wizardStillOpenBody,
+                      ),
+                    _ => (
+                        t.wizardClosedTitle,
+                        t.wizardClosedBody(
+                          firstInstall: task.firstInstall,
+                          libraryDone: libraryDone,
+                        ),
+                      ),
+                  };
     return TaskResult(
       badge: ResultBadge(
         kind: ResultBadgeKind.calm,
@@ -656,7 +680,9 @@ class UpdateHereTaskView extends StatelessWidget {
             size: ActionButtonSize.lg,
             autofocus: true,
             expand: true,
-            onPressed: () => actions.onOpenPage(GuidanceItem.app),
+            onPressed: unconfirmed
+                ? actions.onHome
+                : () => actions.onOpenPage(GuidanceItem.app),
           )
         else ...[
           ActionButton.recommended(

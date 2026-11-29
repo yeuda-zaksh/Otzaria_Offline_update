@@ -521,6 +521,34 @@ class _Task extends TaskStrings {
   String get libraryAwaitsApp =>
       'הספרייה ממתינה לעדכון התוכנה, שעוד לא אפשר להתקין — אפשר לנסות שוב אחר כך';
   @override
+  String get libraryByOtzariaBody =>
+      'אוצריא מעדכנת את הספרייה מהכונן, בחלון משלה: אשר את העדכון שם, וההתקדמות מוצגת בו. אפשר לסגור את הכלי — העדכון באוצריא ימשיך.';
+  @override
+  String get libraryAlreadyCurrent => 'אוצריא דיווחה שהספרייה כבר מעודכנת';
+  @override
+  String get libraryDeclinedTitle => 'העדכון בוטל באוצריא';
+  @override
+  String get libraryDeclinedBody =>
+      'אוצריא נשארה עם הספרייה הקודמת. אפשר לנסות שוב בכל עת.';
+  @override
+  String get libraryUnconfirmedTitle => 'לא התקבל סיום מאוצריא';
+  @override
+  String get libraryUnconfirmedBody =>
+      'ייתכן שהעדכון עדיין ממתין לאישור, או רץ, בחלון של אוצריא. סיים אותו שם ואל תנתק את הכונן עד שיסתיים — ואז בדוק בבית שהספרייה עודכנה.';
+  @override
+  String get otzariaUpdateBusy =>
+      'אוצריא עסוקה בפעולה אחרת ולא התחילה את העדכון. המתן שתסתיים, ואז לחץ "נסה שוב".';
+  @override
+  String get otzariaUpdateRejected =>
+      'אוצריא לא קיבלה את הבקשה לעדכן את הספרייה מהכונן.';
+  @override
+  String get otzariaUpdateFailed => 'אוצריא לא הצליחה לעדכן את הספרייה.';
+  @override
+  String get otzariaUpdateBlocked => 'אוצריא אינה יכולה לעדכן את הספרייה כרגע.';
+  @override
+  String get otzariaUpdateSuperseded =>
+      'בקשת עדכון אחרת באוצריא החליפה את הבקשה הזו.';
+  @override
   String pluginsWaiting(int count) => plural(
         count,
         one: 'תוסף אחד · יישלח לאוצריא',
@@ -3688,6 +3716,14 @@ class _LibraryDomain extends LibraryDomainStrings {
   String applyStageElapsed(String stage, String elapsed) => '$stage — $elapsed';
   @override
   String get applyInstallingCompanions => 'מתקין קבצים נלווים…';
+  @override
+  String get handoffWaitingForUser => 'ממתין לאישור בחלון של אוצריא';
+  @override
+  String get handoffRunning =>
+      'אוצריא מעדכנת את הספרייה — ההתקדמות מוצגת בחלון שלה';
+  @override
+  String get handoffLaunchFailed =>
+      'אוצריא לא נפתחה לעדכון הספרייה. הפרטים נשמרו ביומן.';
   @override
   String get applyDone => 'הושלם.';
 }

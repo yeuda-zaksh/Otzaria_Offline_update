@@ -1428,6 +1428,14 @@ Three things about our half:
   into them from outside bypasses its mechanism exactly as unpacking an
   `.otzplugin` by hand bypasses the plugin registry.
 
+**A DB update handed to Otzaria (`library/update-from-mirror`) is Otzaria's
+until a final line: no apply, download, or close of Otzaria meanwhile.** It
+writes `completed` before its own re-indexing ends, so nothing closes Otzaria
+after it (companions and smart search wait for the next run) and no
+`.otzaria-external-update.json` is written; a missing line is never success.
+The pending request survives a closed tool (`LibraryHandoffStore`, per machine).
+`LibraryModuleController.updateViaOtzaria`, `UpdateHereFlow._handOff`.
+
 ### 5.5 The Otzaria app: detect, install, version
 
 **Only GitHub Latest is an Otzaria update target.**
