@@ -97,6 +97,7 @@ class LibraryModuleController extends ChangeNotifier
               mirroredOtzariaVersions: mirroredOtzariaVersions,
               instanceLock: instanceLock,
               mirrorReadOnly: mirrorReadOnly,
+              onLog: (message) => AppLogger.maybeInstance?.info(message),
             );
 
   final Future<String?> Function()? _mirroredOtzariaUpdate;
@@ -475,6 +476,9 @@ class LibraryModuleController extends ChangeNotifier
 
   /// בכונן ספרייה מלאה שתימחק בהורדה הבאה במצב אישי — לאזהרה שלפני הבחירה.
   Future<bool> mirrorHoldsFullDb() => _manager.mirrorHoldsFullDb();
+
+  /// אחרי ביטול שהחזיר את המראה לאחור, תיאור ה-API של הכונן מתאים לה מחדש.
+  Future<void> rewriteMirrorApiIndex() => _manager.writeMirrorApiIndex();
 
   /// אף מחשב לא נרשם — נקרא מקובץ ה-state, לא מהבדיקה האחרונה.
   Future<bool> hasNoRegisteredMachine() async =>

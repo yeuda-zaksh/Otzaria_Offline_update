@@ -138,6 +138,7 @@ paths are allowed; dev runs are exempt because only the stub sets
 
 ```
 mirror/library/     releases.json + assets/                               ← LibraryManager.mirrorDir
+mirror/api/         + otzaria-mirror-api.json: index ← MirrorApiIndexWriter
 mirror/companions/  companions.json + Talmud archive, catalog, dictionary ← LibraryManager.companionsMirrorDir
 mirror/app/         latest-release.json (Latest per platform) + installers/<tag>/ ← OtzariaAppMirror
 mirror/plugins/     catalog.json + files/<id>/plugin-<version>.otzplugin  ← PluginMirrorStore
@@ -795,6 +796,14 @@ on every download. `LibraryChangesNotes.syncMirror` fetches them after the
 export (asset list only; 404 = not uploaded yet, retried next run) and never
 fails the download; after an apply they go to Otzaria's
 `pending_library_changes` (issue Otzaria/otzaria#1966).
+
+**The mirror API index (`mirror/otzaria-mirror-api.json` + `mirror/api/`)
+must never outlive the data it describes.** Otzaria updates its library from it
+(`otzaria://library/update-from-mirror`), and the exporter rewrites assets
+before `releases.json`, so a stale one offers files that changed under it.
+`LibraryManager` deletes it before any export; `MirrorApiIndexWriter` writes it
+last, deletes it on failure and records `library/releases.json`'s sha256 for
+`isCurrent`, which the hand-off must call. See `library_manager/README.md`.
 
 **What goes into the mirror is decided by how long the update will take on the
 *offline* machine, not by which files are smaller.** A patch pays a full-database

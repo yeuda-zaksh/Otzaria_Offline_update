@@ -1764,6 +1764,10 @@ class _SessionDownloadHost implements MirrorDownloadHost {
   Future<void> sweepMirror() => _session._sweepMirrorJunk();
 
   @override
+  Future<void> writeMirrorApiIndex() =>
+      _session._library.rewriteMirrorApiIndex();
+
+  @override
   void stateChanged() {
     final flow = _session._downloads;
     if (flow.isDownloading) {

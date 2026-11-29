@@ -23,6 +23,7 @@ import 'services/library_db_locator.dart';
 import 'services/library_state_store.dart';
 import 'services/library_update_applier.dart';
 import 'services/library_updater_l10n.dart';
+import 'services/mirror_api_index.dart';
 import 'services/mirror_download_bound.dart';
 import 'services/otzaria_instance_lock.dart';
 import 'services/otzaria_process_guard.dart';
@@ -137,6 +138,7 @@ class LibraryManager {
     this.allowPrerelease = false,
     this.personalUpdateMode = false,
     this.mirrorReadOnly = false,
+    void Function(String message)? onLog,
     Future<String?> Function()? otzariaLaunchPath,
     Future<String?> Function()? otzariaAppVersion,
     Future<int?> Function()? mirroredReadableDbSchema,
@@ -172,6 +174,7 @@ class LibraryManager {
        _writeProbe = writeProbe,
        _freeBytesFor = freeBytesFor ?? DiskSpaceProbe.freeBytesFor,
        _segmentThresholdBytes = segmentThresholdBytes,
+       _log = onLog,
        _cloudClient = releaseClient ?? RecentLibraryReleasesClient(),
        _applier =
            applier ??
@@ -257,6 +260,7 @@ class LibraryManager {
   final WriteSpeedProbe? _writeProbe;
   final int? Function(String path) _freeBytesFor;
   final int _segmentThresholdBytes;
+  final void Function(String message)? _log;
 
   /// הקבצים הנלווים לספרייה (תלמוד, קטלוג, מילון). אוצריא מרעננת אותם
   /// **מהרשת** בכל עדכון ספרייה; כאן הם נוסעים במראה ומותקנים אופליין.
@@ -443,6 +447,30 @@ class LibraryManager {
   /// יחד איתה למחשב הלא־מקוון בלי שום צעד העתקה נוסף.
   String get mirrorDir => p.join(dataDir, 'mirror', 'library');
 
+  /// מתאים את תיאור ה-API של המראה ל-[mirrorDir]. כשל מוחק את האינדקס
+  /// ונרשם ביומן בלבד — ההורדה אינה תלויה בו.
+  Future<void> writeMirrorApiIndex() async {
+    if (mirrorReadOnly) return;
+    try {
+      await _mirrorApiIndexWriter.writeLibrary();
+    } catch (e) {
+      _log?.call('mirror API index not written: $e');
+    }
+  }
+
+  // The exporter changes assets before releases.json, so the old index and
+  // its still-matching fingerprint must go before it starts.
+  Future<void> _invalidateMirrorApiIndex() async {
+    try {
+      await _mirrorApiIndexWriter.invalidate();
+    } on FileSystemException catch (e) {
+      _log?.call('mirror API index not removed: $e');
+    }
+  }
+
+  MirrorApiIndexWriter get _mirrorApiIndexWriter =>
+      MirrorApiIndexWriter(mirrorRoot: p.join(dataDir, 'mirror'), onLog: _log);
+
   /// `true` אם כבר בוצעה הורדה מוצלחת אחת לפחות. בודק ספציפית את
   /// `releases.json`, שנכתב רק בסוף הורדה מוצלחת — התיקייה עצמה נוצרת מיד
   /// בתחילתה, ולכן קיומה לבדו לא מבטיח תוכן שלם.
@@ -525,6 +553,7 @@ class LibraryManager {
         : null;
 
     Future<bool> runExport(int? from) async {
+      await _invalidateMirrorApiIndex();
       final exporter = LibraryMirrorExporter(
         supportedDbSchemaVersion: kSupportedDbSchemaVersion,
         client: _exportClient(readable ?? _cloudClient, from),
@@ -665,6 +694,7 @@ class LibraryManager {
       storageFailure = (error, stack);
     }
     if (!exported) exportBytes.report(0, 0);
+    await writeMirrorApiIndex();
     if (storageFailure == null && !(isCancelled?.call() ?? false)) {
       await _syncChangesNotes(
         onWarning: onCompanionWarning,

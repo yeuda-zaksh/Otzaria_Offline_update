@@ -358,6 +358,9 @@ class CancelledDownloadRollback implements DownloadRollback {
         for (final component in inProgress) ...?_dirs[component],
       ]);
     } finally {
+      if (inProgress.contains(MirrorComponent.library)) {
+        await _library.rewriteMirrorApiIndex();
+      }
       await refreshAfterCancelledDownload(
         otzaria: _otzaria,
         library: _library,
