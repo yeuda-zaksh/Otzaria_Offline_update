@@ -580,6 +580,27 @@ void main() {
     expect(File(p.join(mirrorDir(), 'releases.json')).existsSync(), isFalse);
   });
 
+  test('an export removes the old mirror API index before it starts', () async {
+    final index = File(
+      p.join(dataDir, 'mirror', MirrorApiIndexWriter.indexFileName),
+    )..createSync(recursive: true);
+    github.failManifests = true;
+
+    await expectLater(download(), throwsA(anything));
+
+    expect(index.existsSync(), isFalse);
+  });
+
+  test('an old index that cannot be removed stops the export', () async {
+    Directory(
+      p.join(dataDir, 'mirror', MirrorApiIndexWriter.indexFileName, 'x'),
+    ).createSync(recursive: true);
+
+    await expectLater(download(), throwsA(isA<FileSystemException>()));
+
+    expect(Directory(p.join(mirrorDir(), 'assets')).existsSync(), isFalse);
+  });
+
   test('a manifest that cannot be fetched fails before any asset', () async {
     github.failManifests = true;
 
