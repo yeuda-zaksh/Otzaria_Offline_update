@@ -248,6 +248,11 @@ class _FakeDownloadHost implements MirrorDownloadHost {
 
   Object? captureError;
 
+  int indexWrites = 0;
+
+  @override
+  Future<void> writeMirrorApiIndex() async => indexWrites++;
+
   @override
   Future<void> sweepMirror() async {
     sweeps++;
@@ -724,6 +729,24 @@ void main() {
 
       expect(componentsRun(), ['library', 'store app']);
       expect(host.skipped, [MirrorComponent.app, MirrorComponent.plugins]);
+    });
+
+    test('a run that skips the library still writes the mirror API index',
+        () async {
+      library.libraryOnlineProof = _proven;
+
+      await flow.downloadAll();
+
+      expect(componentsRun(), isNot(contains('library')));
+      expect(host.indexWrites, 1);
+    });
+
+    test('a run that ran the library leaves the index to the library',
+        () async {
+      await flow.downloadAll();
+
+      expect(componentsRun(), contains('library'));
+      expect(host.indexWrites, 0);
     });
 
     test('the store app runs on its own check even when plugins skip',

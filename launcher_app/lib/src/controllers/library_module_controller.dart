@@ -97,6 +97,7 @@ class LibraryModuleController extends ChangeNotifier
               mirroredReadableDbSchema: mirroredReadableDbSchema,
               instanceLock: instanceLock,
               mirrorReadOnly: mirrorReadOnly,
+              onLog: (message) => AppLogger.maybeInstance?.info(message),
             ) {
     _manager.onPostCrashVerify = _setVerifyingAfterInterruption;
   }
@@ -491,6 +492,9 @@ class LibraryModuleController extends ChangeNotifier
 
   /// בכונן ספרייה מלאה שתימחק בהורדה הבאה במצב אישי — לאזהרה שלפני הבחירה.
   Future<bool> mirrorHoldsFullDb() => _manager.mirrorHoldsFullDb();
+
+  /// אחרי ביטול שהחזיר את המראה לאחור, תיאור ה-API של הכונן מתאים לה מחדש.
+  Future<void> rewriteMirrorApiIndex() => _manager.writeMirrorApiIndex();
 
   /// אף מחשב לא נרשם — נקרא מקובץ ה-state, לא מהבדיקה האחרונה.
   Future<bool> hasNoRegisteredMachine() async =>
