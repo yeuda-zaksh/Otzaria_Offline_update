@@ -262,8 +262,10 @@ void main() {
       destDir: temp.path,
       onWarning: (_, error) => errors.add(error),
     );
-    expect(errors, isNotEmpty);
-    expect(errors, everyElement(isA<GithubRateLimitException>()));
+    // The API calls report the limit; the raw author-links file is not behind
+    // the API gate and fails as a plain HTTP error.
+    expect(errors.whereType<GithubRateLimitException>(), hasLength(4));
+    expect(errors, hasLength(5));
     final afterSync = apiCalls;
 
     await expectLater(

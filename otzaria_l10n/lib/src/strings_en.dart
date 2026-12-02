@@ -3687,6 +3687,10 @@ class _LibraryDomain extends LibraryDomainStrings {
   @override
   String get companionDictionaryName => 'Fuzzy-search dictionary';
   @override
+  String get companionBiographiesName => 'Biographies';
+  @override
+  String get companionAuthorLinksName => 'Author-to-biography links';
+  @override
   String get companionSemanticName => 'Smart search';
   @override
   String get semanticIncompatibleUpdateTool =>

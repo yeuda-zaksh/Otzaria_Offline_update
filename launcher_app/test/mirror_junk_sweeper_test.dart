@@ -447,6 +447,26 @@ void main() {
     expect(exists('mirror/companions/lexical.db.new.resume'), isFalse);
   });
 
+  test('ביוגרפיות וקישורי מחברים שבמניפסט נשארים, שאריותיהם נמחקות', () async {
+    json('mirror/companions/companions.json', {
+      'formatVersion': 1,
+      'dictionary': {'fileName': 'lexical.db', 'size': 10},
+      'biographies': {'fileName': 'biographies-app.json.gz', 'size': 10},
+      'authorLinks': {'fileName': 'author_biographies.json', 'size': 10},
+    });
+    file('mirror/companions/lexical.db');
+    file('mirror/companions/biographies-app.json.gz');
+    file('mirror/companions/biographies-app.json.gz.resume', bytes: 20);
+    file('mirror/companions/author_biographies.json');
+    file('mirror/companions/biographies-old.json.gz', bytes: 70);
+
+    expect(await sweep(), 70);
+    expect(exists('mirror/companions/biographies-app.json.gz'), isTrue);
+    expect(exists('mirror/companions/biographies-app.json.gz.resume'), isTrue);
+    expect(exists('mirror/companions/author_biographies.json'), isTrue);
+    expect(exists('mirror/companions/biographies-old.json.gz'), isFalse);
+  });
+
   test('רשומת נכס נלווה ללא שם אינה מתירה מחיקת הנכסים', () async {
     json('mirror/companions/companions.json', {
       'formatVersion': 1,

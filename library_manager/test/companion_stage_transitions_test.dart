@@ -50,6 +50,9 @@ void main() {
           200,
         );
       }
+      if (url.startsWith('https://raw.githubusercontent.com/')) {
+        return http.StreamedResponse(const Stream.empty(), 404);
+      }
       if (url.contains('/repos/Otzaria/')) {
         return http.StreamedResponse(
           json({'tag_name': 'none', 'assets': <Object>[]}),

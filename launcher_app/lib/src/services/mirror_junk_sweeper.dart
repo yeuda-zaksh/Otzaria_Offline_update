@@ -125,7 +125,7 @@ class MirrorJunkSweeper {
     final keep = <String>{
       _key(p.join(dir.path, CompanionMirrorManifest.fileName)),
     };
-    for (final entry in manifest.entries.values) {
+    for (final entry in manifest.allEntries) {
       if (entry.fileName.isEmpty) return;
       final path = p.join(dir.path, entry.fileName);
       keep.add(_key(path));
