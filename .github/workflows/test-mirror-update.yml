@@ -1,0 +1,9 @@
+name: Test build (mirror update)
+
+on:
+  push:
+    branches: [test/mirror-update]
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml

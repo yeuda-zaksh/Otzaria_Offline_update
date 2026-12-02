@@ -2511,6 +2511,48 @@ class LibraryManager {
     return plan?.fullDbReleaseTag;
   }
 
+  /// אוצריא עדכנה את המסד מהכונן: הרישומים של החלה כאן, בלי סימון לאינדקס.
+  /// tag נרשם רק כשהגרסה שנקראה היא [latestVersion]; אחרת אינו ודאי.
+  Future<int?> recordExternalDbUpdate({
+    required String dbPath,
+    int? fromVersion,
+    int? latestVersion,
+    String? latestContentTag,
+    void Function(Object error)? onStateWarning,
+  }) async {
+    final LocalDbVersion reached;
+    try {
+      reached = await _versionReader.readInIsolate(dbPath);
+    } catch (e) {
+      onStateWarning?.call(e);
+      return null;
+    }
+    final version = reached.dbVersion;
+    if (!reached.hasVersionMeta || version <= 0) return null;
+    if (fromVersion != null && version < fromVersion) return version;
+    Future<void> record(Future<void> Function() write) async {
+      try {
+        await write();
+      } catch (e) {
+        onStateWarning?.call(e);
+      }
+    }
+
+    if (version == latestVersion && latestContentTag != null) {
+      await record(
+        () => _stateStore.saveAppliedRelease(
+          tag: latestContentTag,
+          dbVersion: version,
+        ),
+      );
+    }
+    await record(() => _stateStore.recordOwnDbVersion(version));
+    if (fromVersion != null && version > fromVersion) {
+      await record(() => _handOffChangesNotes(fromVersion, version));
+    }
+    return version;
+  }
+
   /// רישומי הסיום של עדכון מסד שהצליח: state מקומי + הסימון לאוצריא.
   /// [version] ו-[tag] הם מה שהמסד באמת הגיע אליו — לא בהכרח יעד התוכנית.
   Future<void> _finishDbUpdate({
