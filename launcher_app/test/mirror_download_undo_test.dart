@@ -188,6 +188,40 @@ void main() {
     expect(Directory(companionsDir).existsSync(), isTrue);
   });
 
+  test('ביטול מחזיר את companions.json ומוחק את הביוגרפיות שירדו', () async {
+    final companionsDir = p.join(tempDir.path, 'mirror', 'companions');
+    Directory(companionsDir).createSync(recursive: true);
+    File(p.join(companionsDir, 'companions.json'))
+        .writeAsStringSync('{"formatVersion":1}');
+    File(p.join(companionsDir, 'author_biographies.json'))
+        .writeAsStringSync('{"version":1,"authors":{"a":"old"}}');
+
+    final undo = await MirrorDownloadUndo.capture([companionsDir]);
+    File(p.join(companionsDir, 'biographies-app.json.gz'))
+        .writeAsStringSync('חדש');
+    File(p.join(companionsDir, 'biographies-app.json.gz.resume'))
+        .writeAsStringSync('token');
+    File(p.join(companionsDir, 'author_biographies.json'))
+        .writeAsStringSync('{"version":1,"authors":{"a":"new"}}');
+    File(p.join(companionsDir, 'companions.json'))
+        .writeAsStringSync('{"formatVersion":1,"biographies":{}}');
+
+    await undo.revert();
+
+    expect(File(p.join(companionsDir, 'biographies-app.json.gz')).existsSync(),
+        isFalse);
+    expect(
+        File(p.join(companionsDir, 'biographies-app.json.gz.resume'))
+            .existsSync(),
+        isFalse);
+    expect(File(p.join(companionsDir, 'companions.json')).readAsStringSync(),
+        '{"formatVersion":1}');
+    expect(
+        File(p.join(companionsDir, 'author_biographies.json'))
+            .readAsStringSync(),
+        '{"version":1,"authors":{"a":"old"}}');
+  });
+
   test('a root whose download already pruned old files is kept as committed',
       () async {
     final pluginsDir = p.join(tempDir.path, 'mirror', 'plugins');

@@ -70,7 +70,25 @@ void main() {
       if (apiDownFor.any((repo) => url.contains('/repos/Otzaria/$repo/'))) {
         return http.StreamedResponse(const Stream.empty(), 403);
       }
-      if (url.contains('/repos/Otzaria/otzaria-library/')) {
+      if (url.startsWith('https://raw.githubusercontent.com/')) {
+        body = Uint8List.fromList(
+          utf8.encode('{"version":1,"authors":{"a":"b"}}'),
+        );
+      } else if (url.contains('/repos/Otzaria/toldot-gedolei-yisrael/')) {
+        body = Uint8List.fromList(
+          utf8.encode(
+            jsonEncode({
+              'tag_name': 'bio-v1',
+              'assets': [
+                assetJson(
+                  'biographies-app.json.gz',
+                  'https://x/biographies-app.json.gz',
+                ),
+              ],
+            }),
+          ),
+        );
+      } else if (url.contains('/repos/Otzaria/otzaria-library/')) {
         body = Uint8List.fromList(
           utf8.encode(
             jsonEncode({
@@ -257,7 +275,7 @@ void main() {
     var peak = 0;
     final built = buildMirror(
       beforeAsset: (name) async {
-        if (name == 'version.txt') return;
+        if (name == 'version.txt' || name == 'biographies-app.json.gz') return;
         inFlight++;
         if (inFlight > peak) peak = inFlight;
         if (inFlight >= 3 && !barrier.isCompleted) barrier.complete();

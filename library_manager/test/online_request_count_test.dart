@@ -32,6 +32,8 @@ const _libraryReleasesPath = '/repos/Otzaria/SeforimLibrary/releases';
 const _talmudPath = '/repos/Otzaria/otzaria-library/releases/latest';
 const _catalogPath = '/repos/Otzaria/otzar-HB_catalog/releases/latest';
 const _dictionaryPath = '/repos/Otzaria/SeforimMagicIndexer/releases/latest';
+const _biographiesPath =
+    '/repos/Otzaria/toldot-gedolei-yisrael/releases/latest';
 
 class _FullDirectory implements Directory {
   _FullDirectory(this.path);
@@ -184,7 +186,11 @@ class _FakeGithub {
         );
       } else if (url.path == _dictionaryPath) {
         body = _utf8(_companionRelease('dict-v7', ['lexical.db']));
+      } else if (url.path == _biographiesPath) {
+        body = _utf8(_companionRelease('bio-v1', ['biographies-app.json.gz']));
       }
+    } else if (url.host == 'raw.githubusercontent.com') {
+      body = Uint8List.fromList(utf8.encode('{"version":1,"authors":{}}'));
     } else if (url.pathSegments.last == 'library-changes.md') {
       final version = int.parse(
         RegExp(r'^v(\d+)').firstMatch(url.pathSegments.first)!.group(1)!,

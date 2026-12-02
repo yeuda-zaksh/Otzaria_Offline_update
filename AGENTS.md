@@ -802,8 +802,13 @@ must never outlive the data it describes.** Otzaria updates its library from it
 (`otzaria://library/update-from-mirror`), and the exporter rewrites assets
 before `releases.json`, so a stale one offers files that changed under it.
 `LibraryManager` deletes it before any export; `MirrorApiIndexWriter` writes it
-last, deletes it on failure and records `library/releases.json`'s sha256 for
-`isCurrent`, which the hand-off must call. See `library_manager/README.md`.
+last, deletes it on failure and records the sha256 of `library/releases.json`,
+`companions/companions.json` and the `library/changes/` listing for
+`isCurrent`, which the hand-off must call. The same index also describes the
+companions (Talmud, catalog, dictionary, biographies: one release each, from
+`companions.json`) and serves the author-links file and the "what's new" notes
+as plain `files` keys, never as release assets. It is written after the notes
+sync, so a download run ends with it. See `library_manager/README.md`.
 
 **What goes into the mirror is decided by how long the update will take on the
 *offline* machine, not by which files are smaller.** A patch pays a full-database

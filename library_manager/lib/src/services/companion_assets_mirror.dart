@@ -2,13 +2,14 @@ import 'dart:async' show unawaited;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:otzaria_l10n/otzaria_l10n.dart';
 import 'package:path/path.dart' as p;
 import 'package:seforim_library_updater/seforim_library_updater.dart';
 
-import 'atomic_file.dart' show writeStringAtomically;
+import 'atomic_file.dart' show writeBytesAtomically, writeStringAtomically;
 import 'companion_assets.dart';
 import 'companion_assets_installer.dart';
 import 'download_connections.dart';
@@ -51,6 +52,19 @@ class CompanionAssetsMirror {
       'https://api.github.com/repos/Otzaria/otzar-HB_catalog/releases/latest';
   static const String dictionaryReleaseApi =
       'https://api.github.com/repos/Otzaria/SeforimMagicIndexer/releases/latest';
+
+  /// ראו `BiographiesDownloader` ו-`AuthorBiographyLinks` באוצריא.
+  static const String biographiesReleaseApi =
+      'https://api.github.com/repos/Otzaria/toldot-gedolei-yisrael/releases/latest';
+  static const String authorLinksUrl =
+      'https://raw.githubusercontent.com/Otzaria/otzaria-library/main/'
+      'author_biographies.json';
+
+  static const String biographiesFileName = 'biographies-app.json.gz';
+  static const String authorLinksFileName = 'author_biographies.json';
+
+  /// קובץ הקישורים הוא מיפוי שמות לזהויות; גדול מזה אינו הקובץ הצפוי.
+  static const int authorLinksMaxBytes = 16 << 20;
 
   static const String talmudArchiveFileName = 'talmud_bavli_latest.tar.zst';
   static const String catalogArchiveFileName = 'otzar-HB_catalog.db.zst';
@@ -136,11 +150,11 @@ class CompanionAssetsMirror {
     final strings = AppL10n.strings.libraryDomain;
     final previous = await CompanionMirrorManifest.load(destDir);
     final reusable = _takePeekedPlans(destDir);
-    final entries = <CompanionAsset, CompanionMirrorEntry>{};
+    final entries = <_Item, CompanionMirrorEntry>{};
     (StorageFullException, StackTrace)? storageFailure;
     (StorageCorruptException, StackTrace)? corruptFailure;
-    final activeStages = <CompanionAsset, String>{};
-    void reportStage(CompanionAsset asset, String? stage) {
+    final activeStages = <_Item, String>{};
+    void reportStage(_Item asset, String? stage) {
       if (stage == null) {
         activeStages.remove(asset);
       } else {
@@ -153,8 +167,8 @@ class CompanionAssetsMirror {
 
     // A complete file already on the drive stays listed when its refresh fails
     // or never starts.
-    Future<void> keepPrevious(CompanionAsset asset) async {
-      final kept = previous?.entries[asset];
+    Future<void> keepPrevious(_Item asset) async {
+      final kept = previous == null ? null : asset.entryOf(previous);
       if (kept != null &&
           kept.fileName.isNotEmpty &&
           await _isCompleteFile(p.join(destDir, kept.fileName), kept.size)) {
@@ -163,7 +177,7 @@ class CompanionAssetsMirror {
     }
 
     Future<void> run(
-      CompanionAsset asset,
+      _Item asset,
       String name,
       Future<void> Function() body,
     ) async {
@@ -200,110 +214,145 @@ class CompanionAssetsMirror {
     // לפני הבייט הראשון; כשהוא התברר רק אחרי ששלושת הפריטים כבר ירדו, המד
     // נמדד עד אז בסרגל אחר לגמרי וקפץ ברגע המעבר. אלה שאילתות API בלבד,
     // ולכן הן אינן נכנסות לתקרת ההורדות.
-    final plans = <CompanionAsset, _CompanionPlan>{};
+    final plans = <_Item, _CompanionPlan>{};
     Future<void> plan(
-      CompanionAsset asset,
+      _Item asset,
       String name,
       Future<_CompanionPlan> Function() body,
     ) => run(asset, name, () async {
       reportStage(asset, strings.companionChecking(name));
-      plans[asset] = reusable[asset] ?? await body();
+      final peeked = asset.asset;
+      plans[asset] = (peeked == null ? null : reusable[peeked]) ?? await body();
     });
 
     await Future.wait<void>([
       plan(
-        CompanionAsset.talmud,
+        _Item.talmud,
         strings.companionTalmudName,
         () => _planTalmud(destDir),
       ),
       plan(
-        CompanionAsset.catalog,
+        _Item.catalog,
         strings.companionCatalogName,
         () => _planCatalog(destDir),
       ),
       plan(
-        CompanionAsset.dictionary,
+        _Item.dictionary,
         strings.companionDictionaryName,
         () => _planDictionary(destDir),
+      ),
+      plan(
+        _Item.biographies,
+        strings.companionBiographiesName,
+        () => _planBiographies(destDir),
       ),
     ]);
 
     // מונה בייטים אחד לשלושתם: כל פריט מדווח למשבצת משלו, והמד מתאר את
     // הסכום. בלי זה שלוש הורדות מקבילות היו דורסות זו את דיווחי זו.
+    // The biographies are not part of the pending-bytes estimate the size
+    // probe gave (they never trigger a download), so they stay off the gauge.
     final bytes = ByteProgressAggregator(
-      totalBytes: plans.values.fold<int>(
-        0,
-        (sum, plan) => sum + (plan.size > 0 ? plan.size : 0),
-      ),
+      totalBytes: plans.entries
+          .where((e) => e.key != _Item.biographies)
+          .fold<int>(
+            0,
+            (sum, e) => sum + (e.value.size > 0 ? e.value.size : 0),
+          ),
       onProgress: onBytesProgress,
     );
+    final unmetered = ByteProgressAggregator();
     // התלמוד (~450MB) ראשון: הוא הארוך מכולם, ובתקרה נמוכה מוטב שיתחיל מיד.
     // הניכוי של קובץ שכבר יושב שלם על הכונן נעשה כאן ולא כשיגיע תורו בתור —
     // יעד שיורד באמצע הוא בדיוק מה שהקפיץ את האחוזים.
-    final slots = <CompanionAsset, ByteProgressSlot>{};
-    for (final asset in CompanionAsset.values) {
+    final slots = <_Item, ByteProgressSlot>{};
+    for (final asset in _Item.values) {
       final plan = plans[asset];
       if (plan == null) continue;
       final complete =
           plan.size > 0 &&
           await _isCompleteFile(plan.destPath, plan.size, atLeast: true);
-      slots[asset] = bytes.slot(existingBytes: complete ? plan.size : 0);
+      slots[asset] = (asset == _Item.biographies ? unmetered : bytes).slot(
+        existingBytes: complete ? plan.size : 0,
+      );
     }
     bytes.announce();
 
     // במקביל, לא בטור: התלמוד (~450MB) לבדו ארוך פי כמה מהשניים האחרים.
     // הביטול הוא מה שכן עוצר את כולם — `run` מפיץ אותו הלאה בלבד.
-    await _scheduler.run<void>([
-      for (final entry in slots.entries)
-        () {
-          final plan = plans[entry.key]!;
-          return run(entry.key, plan.name, () async {
-            final downloading = strings.companionDownloading(plan.name);
-            reportStage(entry.key, downloading);
-            var localStage = '';
-            await _download(
-              url: plan.url,
-              destPath: plan.destPath,
-              size: plan.size,
-              sha256: plan.sha256,
-              identity: plan.identity,
-              progress: entry.value,
-              // Reading the file back or joining its ranges is a stage, not
-              // network bytes.
-              onVerify: (done, total) {
-                final percent = (total > 0 ? done * 100 ~/ total : 0).clamp(
-                  0,
-                  100,
-                );
-                final text = strings.companionVerifying(plan.name, percent);
-                if (text == localStage) return;
-                reportStage(entry.key, localStage = text);
-              },
-              onAssemble: (done, total) {
-                final percent = (total > 0 ? done * 100 ~/ total : 0).clamp(
-                  0,
-                  100,
-                );
-                final text = strings.companionAssembling(plan.name, percent);
-                if (text == localStage) return;
-                reportStage(entry.key, localStage = text);
-              },
-              // The engine verifies a prefix before resuming: arriving bytes
-              // end the stage.
-              onBytes: () {
-                if (localStage.isEmpty) return;
-                localStage = '';
-                reportStage(entry.key, downloading);
-              },
-              isCancelled: isCancelled,
-            );
-            if (localStage.isNotEmpty) reportStage(entry.key, downloading);
-            entries[entry.key] = plan.entry;
-          });
-        },
-    ]);
+    Future<void> syncAuthorLinks() =>
+        run(_Item.authorLinks, strings.companionAuthorLinksName, () async {
+          reportStage(
+            _Item.authorLinks,
+            strings.companionDownloading(strings.companionAuthorLinksName),
+          );
+          entries[_Item.authorLinks] = await _fetchAuthorLinks(
+            destDir,
+            previous?.authorLinks,
+          );
+        });
 
-    final manifest = CompanionMirrorManifest(entries: entries);
+    await Future.wait<void>([
+      syncAuthorLinks(),
+      _scheduler.run<void>([
+        for (final entry in slots.entries)
+          () {
+            final plan = plans[entry.key]!;
+            return run(entry.key, plan.name, () async {
+              final downloading = strings.companionDownloading(plan.name);
+              reportStage(entry.key, downloading);
+              var localStage = '';
+              await _download(
+                url: plan.url,
+                destPath: plan.destPath,
+                size: plan.size,
+                sha256: plan.sha256,
+                identity: plan.identity,
+                progress: entry.value,
+                // Reading the file back or joining its ranges is a stage, not
+                // network bytes.
+                onVerify: (done, total) {
+                  final percent = (total > 0 ? done * 100 ~/ total : 0).clamp(
+                    0,
+                    100,
+                  );
+                  final text = strings.companionVerifying(plan.name, percent);
+                  if (text == localStage) return;
+                  reportStage(entry.key, localStage = text);
+                },
+                onAssemble: (done, total) {
+                  final percent = (total > 0 ? done * 100 ~/ total : 0).clamp(
+                    0,
+                    100,
+                  );
+                  final text = strings.companionAssembling(plan.name, percent);
+                  if (text == localStage) return;
+                  reportStage(entry.key, localStage = text);
+                },
+                // The engine verifies a prefix before resuming: arriving bytes
+                // end the stage.
+                onBytes: () {
+                  if (localStage.isEmpty) return;
+                  localStage = '';
+                  reportStage(entry.key, downloading);
+                },
+                isCancelled: isCancelled,
+              );
+              if (localStage.isNotEmpty) reportStage(entry.key, downloading);
+              entries[entry.key] = plan.entry;
+            });
+          },
+      ]),
+    ]);
+    final manifest = CompanionMirrorManifest(
+      entries: {
+        for (final item in _Item.values)
+          if (item.asset != null && entries[item] != null)
+            item.asset!: entries[item]!,
+      },
+      biographies: entries[_Item.biographies],
+      authorLinks: entries[_Item.authorLinks],
+    );
     final manifestPath = p.join(destDir, CompanionMirrorManifest.fileName);
     await writeStringAtomically(
       manifestPath,
@@ -480,6 +529,91 @@ class CompanionAssetsMirror {
         tag: tag,
         sha256: asset.sha256,
       ),
+    );
+  }
+
+  /// נכס `biographies-app.json.gz` של ה-release האחרון, בבחירה של
+  /// `BiographiesDownloader.fetchLatestRelease` — לפי סיומת כתובת ההורדה.
+  Future<_CompanionPlan> _planBiographies(String destDir) async {
+    final strings = AppL10n.strings.libraryDomain;
+    final json = await _getJson(biographiesReleaseApi);
+    final tag = (json['tag_name'] as String?)?.trim();
+    final asset = _assetList(
+      json,
+    ).where((a) => a.downloadUrl.endsWith('/$biographiesFileName')).firstOrNull;
+    if (tag == null || tag.isEmpty || asset == null) {
+      throw StateError(
+        strings.companionAssetMissingInRelease(
+          strings.companionBiographiesName,
+        ),
+      );
+    }
+    return _CompanionPlan(
+      name: strings.companionBiographiesName,
+      url: asset.downloadUrl,
+      destPath: p.join(destDir, biographiesFileName),
+      size: asset.size,
+      sha256: asset.sha256,
+      identity: asset.withTag(tag).identity,
+      entry: CompanionMirrorEntry(
+        fileName: biographiesFileName,
+        size: asset.size,
+        tag: tag,
+        sha256: asset.sha256,
+      ),
+    );
+  }
+
+  /// הקובץ הגולמי ב-`main`: אין לו digest ואין כתובת API, ולכן נקרא בכל ריצה
+  /// ונכתב רק כשהתוכן השתנה. תוכן שאוצריא תדחה (`AuthorBiographyLinks.decode`)
+  /// אינו נכתב, וקודמו נשאר.
+  Future<CompanionMirrorEntry> _fetchAuthorLinks(
+    String destDir,
+    CompanionMirrorEntry? previous,
+  ) async {
+    final response = await githubGet(
+      _httpClient,
+      Uri.parse(authorLinksUrl),
+      timeout: timeout,
+      headers: githubUserAgentHeaders,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(
+        AppL10n.strings.libraryDomain.releasesRequestFailed(
+          response.statusCode,
+        ),
+      );
+    }
+    final bytes = response.bodyBytes;
+    if (bytes.length > authorLinksMaxBytes) {
+      throw FormatException('$authorLinksFileName: ${bytes.length} bytes');
+    }
+    final decoded = jsonDecode(utf8.decode(bytes));
+    if (decoded is! Map<String, dynamic> ||
+        decoded['version'] != 1 ||
+        decoded['authors'] is! Map<String, dynamic> ||
+        (decoded['authors'] as Map<String, dynamic>).entries.any(
+          (e) =>
+              e.key.isEmpty ||
+              e.key != e.key.trim() ||
+              e.value is! String ||
+              (e.value as String).isEmpty ||
+              e.value != (e.value as String).trim(),
+        )) {
+      throw const FormatException('unsupported author links shape');
+    }
+    final digest = crypto.sha256.convert(bytes).toString();
+    final path = p.join(destDir, authorLinksFileName);
+    final held =
+        previous != null &&
+        previous.fileName == authorLinksFileName &&
+        previous.sha256 == digest &&
+        await _isCompleteFile(path, bytes.length);
+    if (!held) await writeBytesAtomically(path, bytes);
+    return CompanionMirrorEntry(
+      fileName: authorLinksFileName,
+      size: bytes.length,
+      sha256: digest,
     );
   }
 
@@ -683,6 +817,27 @@ class CompanionAssetsMirror {
     _singleDownloader?.dispose();
     if (_ownsClient) _httpClient.close();
   }
+}
+
+/// הפריטים שהמראה מביאה: שלושת ה-[CompanionAsset] שהמתקין כאן מתקין, ועוד
+/// שניים שרק אוצריא קוראת מהכונן.
+enum _Item {
+  talmud(CompanionAsset.talmud),
+  catalog(CompanionAsset.catalog),
+  dictionary(CompanionAsset.dictionary),
+  biographies(null),
+  authorLinks(null);
+
+  const _Item(this.asset);
+
+  final CompanionAsset? asset;
+
+  CompanionMirrorEntry? entryOf(CompanionMirrorManifest manifest) =>
+      switch (this) {
+        biographies => manifest.biographies,
+        authorLinks => manifest.authorLinks,
+        _ => manifest.entries[asset],
+      };
 }
 
 /// כל מה שנדרש להורדת פריט נלווה אחד, אחרי שהגילוי הסתיים ולפני שבייט

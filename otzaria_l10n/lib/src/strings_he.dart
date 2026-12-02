@@ -3514,6 +3514,10 @@ class _LibraryDomain extends LibraryDomainStrings {
   @override
   String get companionDictionaryName => 'מילון החיפוש המקורב';
   @override
+  String get companionBiographiesName => 'תולדות גדולי ישראל';
+  @override
+  String get companionAuthorLinksName => 'קישורי מחברים לביוגרפיות';
+  @override
   String get companionSemanticName => 'החיפוש החכם';
   @override
   String get semanticIncompatibleUpdateTool =>

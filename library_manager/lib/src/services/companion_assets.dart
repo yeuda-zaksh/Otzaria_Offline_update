@@ -57,20 +57,41 @@ class CompanionMirrorEntry {
 
 /// תוכן `companions.json` — מה שיושב במראה ומוכן להתקנה במחשב הלא-מקוון.
 class CompanionMirrorManifest {
-  const CompanionMirrorManifest({required this.entries, this.exportedAt});
+  const CompanionMirrorManifest({
+    required this.entries,
+    this.biographies,
+    this.authorLinks,
+    this.exportedAt,
+  });
 
   static const String fileName = 'companions.json';
   static const int formatVersion = 1;
+  static const String biographiesKey = 'biographies';
+  static const String authorLinksKey = 'authorLinks';
 
   final Map<CompanionAsset, CompanionMirrorEntry> entries;
+
+  /// קבצים שאוצריא עצמה צורכת מהכונן (דרך `otzaria-mirror-api.json`) והמתקין
+  /// כאן אינו נוגע בהם — לכן מחוץ ל-[CompanionAsset] ול-[isEmpty].
+  final CompanionMirrorEntry? biographies;
+  final CompanionMirrorEntry? authorLinks;
   final DateTime? exportedAt;
 
   bool get isEmpty => entries.isEmpty;
+
+  /// כל קובץ שהמניפסט מחזיק בתיקיית המראה, לצורך ניקוי.
+  Iterable<CompanionMirrorEntry> get allEntries => [
+    ...entries.values,
+    ?biographies,
+    ?authorLinks,
+  ];
 
   Map<String, dynamic> toJson() => {
     'formatVersion': formatVersion,
     'exportedAt': (exportedAt ?? DateTime.now()).toIso8601String(),
     for (final e in entries.entries) e.key.name: e.value.toJson(),
+    if (biographies != null) biographiesKey: biographies!.toJson(),
+    if (authorLinks != null) authorLinksKey: authorLinks!.toJson(),
   };
 
   factory CompanionMirrorManifest.fromJson(Map<String, dynamic> json) {
@@ -81,8 +102,14 @@ class CompanionMirrorManifest {
         entries[asset] = CompanionMirrorEntry.fromJson(raw);
       }
     }
+    CompanionMirrorEntry? extra(String key) => switch (json[key]) {
+      final Map<String, dynamic> raw => CompanionMirrorEntry.fromJson(raw),
+      _ => null,
+    };
     return CompanionMirrorManifest(
       entries: entries,
+      biographies: extra(biographiesKey),
+      authorLinks: extra(authorLinksKey),
       exportedAt: DateTime.tryParse((json['exportedAt'] as String?) ?? ''),
     );
   }
