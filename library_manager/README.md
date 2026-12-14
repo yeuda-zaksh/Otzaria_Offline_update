@@ -505,15 +505,25 @@ otzaria://library/reindex
 - **נלווים:** לכל אחד מארבעת המאגרים שאוצריא קוראת (`Otzaria/otzaria-library`
   — תלמוד, `Otzaria/otzar-HB_catalog` — קטלוג, `Otzaria/SeforimMagicIndexer` —
   מילון, `Otzaria/toldot-gedolei-yisrael` — ביוגרפיות) נכתב
-  `api/<Owner>/<Repo>/releases.json` עם release **אחד** (זה שבכונן) ו-`latest`
-  באינדקס. ה-digest הוא ה-sha256 מ-`companions.json` (אוצריא כותבת אותו כסימון
+  `api/<Owner>/<Repo>/releases.json` עם ה-release שבכונן ו-`latest` באינדקס
+  (למילון ולביוגרפיות — גם היסטוריה, ראו בהמשך; לאחרים release אחד). ה-digest הוא ה-sha256 מ-`companions.json` (אוצריא כותבת אותו כסימון
   התלמוד), ובהיעדרו הוא מושמט. לקטלוג אין ב-`companions.json` אלא מספר גרסה,
   ולכן התג הוא `v<גרסה>` ו-`version.txt` נגזר ונכתב ל-`api/Otzaria/otzar-HB_catalog/`.
   `published_at` נכתב רק למילון ולביוגרפיות, מ-`publishedAt` שב-`companions.json`
   (נרשם בהורדה מאז שדה זה קיים). נכסים: תלמוד `talmud_bavli_latest.tar.zst`,
   מילון בשם הנכס שירד (`assetName`: `lexical-v2.db` או `lexical.db`; בלעדיו
   `lexical.db`), ביוגרפיות `biographies-app.json.gz`. קובץ שחסר או קטוע לא
-  נכנס. `releases/tags/<tag>` עונה רק על התג שבכונן (404 לאחרים).
+  נכנס. `releases/tags/<tag>` עונה על כל תג ברשימה, אבל רק נכסי התג שבכונן ניתנים להורדה.
+- **היסטוריית releases (מילון וביוגרפיות):** בהכנה נמשכת רשימת ה-releases של
+  המאגר (`releases?per_page=100`, בקשה אחת לכל מאגר) ונרשמת ב-`companions.json`
+  תחת `history` (תג, `publishedAt`, `prerelease`, ונכסים: שם, גודל, sha256).
+  draft אינו נרשם. הכותב מוציא אותם מהחדש לישן לפי `published_at`, כך שאוצריא
+  משייכת digest מותקן (גם עותק ארוז, גם `lexical.db` מול `lexical-v2.db`) לגרסה
+  ומוכיחה שהכונן חדש ממנו. **רק ה-release הנוכחי יורד:** נכס היסטורי (וגם נכס
+  של ה-release הנוכחי שלא ירד) נשאר בלי רשומה ב-`files`, והכונן עונה עליו 404.
+  `browser_download_url` נשמר בו בכל זאת, כי אוצריא מזהה את הנכס לפי סיומת
+  הכתובת. כשל משיכה משאיר את ההיסטוריה הקודמת ומוסיף לה את מה שהכונן החזיק,
+  וההכנה אינה נופלת בגללו; רשומות שנשמרו כך אינן מתעדכנות עד משיכה מוצלחת.
 - **חיפוש חכם:** כל base ב-`semantic/semantic.json` (שרשרת delta נשמטת) הוא
   release `<תחילית המשפחה><תג הספרייה>` (למשל `vectors-qa491-v40-…`) **בתוך**
   רשימת `Otzaria/SeforimLibrary`, אחרי release הספרייה שלו ובאותו prerelease;

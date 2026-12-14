@@ -60,6 +60,15 @@ class CompanionAssetsMirror {
       'https://raw.githubusercontent.com/Otzaria/otzaria-library/main/'
       'author_biographies.json';
 
+  /// רשימת ה-releases של מאגרי המילון והביוגרפיות, למשיכת ההיסטוריה.
+  static const int releaseHistoryLimit = 100;
+  static const String dictionaryReleasesApi =
+      'https://api.github.com/repos/Otzaria/SeforimMagicIndexer/releases'
+      '?per_page=$releaseHistoryLimit';
+  static const String biographiesReleasesApi =
+      'https://api.github.com/repos/Otzaria/toldot-gedolei-yisrael/releases'
+      '?per_page=$releaseHistoryLimit';
+
   static const String biographiesFileName = 'biographies-app.json.gz';
   static const String authorLinksFileName = 'author_biographies.json';
 
@@ -345,7 +354,12 @@ class CompanionAssetsMirror {
                 isCancelled: isCancelled,
               );
               if (localStage.isNotEmpty) reportStage(entry.key, downloading);
-              entries[entry.key] = plan.entry;
+              entries[entry.key] = await _withHistory(
+                entry.key,
+                plan.entry,
+                previous == null ? null : entry.key.entryOf(previous),
+                onWarning,
+              );
             });
           },
       ]),
@@ -570,6 +584,97 @@ class CompanionAssetsMirror {
         publishedAt: _publishedAt(json),
       ),
     );
+  }
+
+  /// מוסיף לרשומה את ה-releases האחרונים של המאגר. כשל משיכה, או רשימה בלי
+  /// release, משאיר את ההיסטוריה שכבר בכונן; ההכנה אינה נופלת בגללו.
+  Future<CompanionMirrorEntry> _withHistory(
+    _Item item,
+    CompanionMirrorEntry entry,
+    CompanionMirrorEntry? previous,
+    void Function(String assetName, Object error)? onWarning,
+  ) async {
+    final api = switch (item) {
+      _Item.dictionary => dictionaryReleasesApi,
+      _Item.biographies => biographiesReleasesApi,
+      _ => null,
+    };
+    if (api == null) return entry;
+    var history = previous?.history ?? const <CompanionReleaseRecord>[];
+    try {
+      final fetched = _historyOf(await _getJsonList(api));
+      if (fetched.isNotEmpty) history = fetched;
+    } catch (error) {
+      if (_isCancellation(error)) rethrow;
+      onWarning?.call(entry.assetName ?? entry.fileName, error);
+    }
+    // What the drive held until now stays known even when the list failed.
+    for (final held in [entry, ?previous]) {
+      if (held.tag != null &&
+          held.tag!.isNotEmpty &&
+          !history.any((r) => r.tag == held.tag)) {
+        history = [
+          ...held == entry
+              ? [_recordOf(held)]
+              : const <CompanionReleaseRecord>[],
+          ...history,
+          if (held != entry) _recordOf(held),
+        ];
+      }
+    }
+    return entry.withHistory(history);
+  }
+
+  static CompanionReleaseRecord _recordOf(CompanionMirrorEntry entry) =>
+      CompanionReleaseRecord(
+        tag: entry.tag!,
+        prerelease: false,
+        publishedAt: entry.publishedAt,
+        assets: [
+          CompanionReleaseAsset(
+            name: entry.assetName ?? entry.fileName,
+            size: entry.size,
+            sha256: entry.sha256,
+          ),
+        ],
+      );
+
+  static final RegExp _digestPattern = RegExp(r'^sha256:([0-9a-fA-F]{64})$');
+
+  static List<CompanionReleaseRecord> _historyOf(
+    List<Map<String, dynamic>> releases,
+  ) {
+    final records = <CompanionReleaseRecord>[];
+    final seen = <String>{};
+    for (final release in releases) {
+      final tag = (release['tag_name'] as String?)?.trim();
+      // A draft is not published: Otzaria would read it as a real release.
+      if (tag == null || tag.isEmpty || release['draft'] == true) continue;
+      if (!seen.add(tag)) continue;
+      final assets = release['assets'];
+      records.add(
+        CompanionReleaseRecord(
+          tag: tag,
+          prerelease: release['prerelease'] == true,
+          publishedAt: _publishedAt(release),
+          assets: [
+            if (assets is List)
+              for (final a in assets.whereType<Map<String, dynamic>>())
+                if (a['name'] is String && (a['name'] as String).isNotEmpty)
+                  CompanionReleaseAsset(
+                    name: a['name'] as String,
+                    size: (a['size'] as num?)?.toInt() ?? 0,
+                    sha256: switch (a['digest']) {
+                      final String d when _digestPattern.hasMatch(d) =>
+                        d.substring('sha256:'.length).toLowerCase(),
+                      _ => null,
+                    },
+                  ),
+          ],
+        ),
+      );
+    }
+    return records;
   }
 
   static String? _publishedAt(Map<String, dynamic> release) =>
