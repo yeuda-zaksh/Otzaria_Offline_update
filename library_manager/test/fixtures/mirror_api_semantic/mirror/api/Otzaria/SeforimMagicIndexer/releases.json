@@ -1,0 +1,20 @@
+[
+  {
+    "tag_name": "v2026.11.20",
+    "name": "v2026.11.20",
+    "draft": false,
+    "prerelease": false,
+    "created_at": "2026-11-20T08:00:00.000Z",
+    "published_at": "2026-11-20T08:00:00.000Z",
+    "assets": [
+      {
+        "name": "lexical-v2.db",
+        "state": "uploaded",
+        "content_type": "application/octet-stream",
+        "size": 4,
+        "digest": "sha256:8a2e3259a824bf554a53deba37b276b7aaac1f3a6c7ae85b791a80b0f57b182a",
+        "browser_download_url": "https://github.com/Otzaria/SeforimMagicIndexer/releases/download/v2026.11.20/lexical-v2.db"
+      }
+    ]
+  }
+]

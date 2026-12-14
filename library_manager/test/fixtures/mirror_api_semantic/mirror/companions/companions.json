@@ -1,0 +1,19 @@
+{
+  "formatVersion": 1,
+  "exportedAt": "2026-12-01T07:00:00.000Z",
+  "dictionary": {
+    "fileName": "lexical.db",
+    "size": 4,
+    "tag": "v2026.11.20",
+    "sha256": "8a2e3259a824bf554a53deba37b276b7aaac1f3a6c7ae85b791a80b0f57b182a",
+    "assetName": "lexical-v2.db",
+    "publishedAt": "2026-11-20T08:00:00Z"
+  },
+  "biographies": {
+    "fileName": "biographies-app.json.gz",
+    "size": 3,
+    "tag": "v0.3.0",
+    "sha256": "13a4f1d1012b11f30725dadd19555d0fc1b839f493f2d33a86439dcd9e1e6a1d",
+    "publishedAt": "2026-11-21T07:30:00Z"
+  }
+}

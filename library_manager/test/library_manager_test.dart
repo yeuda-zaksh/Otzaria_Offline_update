@@ -1913,6 +1913,7 @@ void main() {
       required String installed,
       required String capabilitiesJson,
       bool qa491Drive = false,
+      int? setVersion = 30,
     }) async {
       await installExistingDb(30, appliedTag: 'v30');
       await writeMirror(tag: 'v30', compressedDb: Uint8List.fromList([1]));
@@ -1950,16 +1951,18 @@ void main() {
       );
       await capabilities.parent.create(recursive: true);
       await capabilities.writeAsString(capabilitiesJson);
-      // Round2 anchor model and set already installed at v30.
+      // Round2 anchor model and set already installed at [setVersion].
       await installModels(
         p.join(tempDir.path, 'books', SemanticSearchAssets.modelFolder),
       );
-      await writeInstalledSet(
-        p.join(tempDir.path, 'vectors'),
-        version: 30,
-        windows: false,
-        identity: identityB,
-      );
+      if (setVersion != null) {
+        await writeInstalledSet(
+          p.join(tempDir.path, 'vectors'),
+          version: setVersion,
+          windows: false,
+          identity: identityB,
+        );
+      }
       late LibraryUpdateCheckResult result;
       await _withoutNetwork((_) async {
         final manager = LibraryManager(
@@ -2046,6 +2049,84 @@ void main() {
         expect(result.semanticStatus?.reason, SmartSearchReason.appUnproven);
       },
     );
+
+    group('an Otzaria that updates smart search from the drive itself', () {
+      const declaring =
+          '{"appVersion":"0.9.98.2","semanticVectorFamilies":'
+          '["vectors"],"semanticFromMirror":1}';
+
+      test('an older installed set of the same shape is left to it', () async {
+        final result = await checkAs(
+          installed: '0.9.98.2',
+          capabilitiesJson: declaring,
+          setVersion: 29,
+        );
+        expect(result.semanticState, SmartSearchState.readyOnDrive);
+        expect(result.semanticPending, isTrue);
+        expect(result.semanticStatus?.otzariaCanUpdate, isTrue);
+        expect(result.semanticByOtzaria, isTrue);
+      });
+
+      test('an app that prefers windows keeps its anchor set to us', () async {
+        // Otzaria updates only the family it prefers (_isRoutineUpdate).
+        final result = await checkAs(
+          installed: '0.9.98.2',
+          capabilitiesJson: declaring.replaceFirst(
+            '["vectors"]',
+            '["vectors-windows","vectors"]',
+          ),
+          setVersion: 29,
+        );
+        expect(result.semanticPending, isTrue);
+        expect(result.semanticStatus?.otzariaCanUpdate, isFalse);
+        expect(result.semanticByOtzaria, isFalse);
+      });
+
+      test('without the capability the launcher installs, as before', () async {
+        final result = await checkAs(
+          installed: '0.9.98.2',
+          capabilitiesJson: declaring.replaceFirst(
+            ',"semanticFromMirror":1',
+            '',
+          ),
+          setVersion: 29,
+        );
+        expect(result.semanticPending, isTrue);
+        expect(result.semanticStatus?.otzariaCanUpdate, isTrue);
+        expect(result.semanticByOtzaria, isFalse);
+      });
+
+      test('a first install stays the launcher\'s', () async {
+        final result = await checkAs(
+          installed: '0.9.98.2',
+          capabilitiesJson: declaring,
+          setVersion: null,
+        );
+        expect(result.semanticPending, isTrue);
+        expect(result.semanticStatus?.otzariaCanUpdate, isFalse);
+        expect(result.semanticByOtzaria, isFalse);
+      });
+
+      test('an older app\'s file does not speak for the installed one', () {
+        return checkAs(
+          installed: '0.9.98.2+99',
+          capabilitiesJson: declaring.replaceFirst(
+            '"appVersion":"0.9.98.2"',
+            '"appVersion":"0.9.98.2","buildNumber":12',
+          ),
+          setVersion: 29,
+        ).then((result) => expect(result.semanticByOtzaria, isFalse));
+      });
+
+      test('nothing pending: nothing to leave to it', () async {
+        final result = await checkAs(
+          installed: '0.9.98.2',
+          capabilitiesJson: declaring,
+        );
+        expect(result.semanticState, SmartSearchState.installedVerified);
+        expect(result.semanticByOtzaria, isFalse);
+      });
+    });
   });
 
   group('setCustomDbPath / currentDbPath', () {

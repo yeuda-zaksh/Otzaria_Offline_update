@@ -51,6 +51,21 @@ void main() {
     expect(resolve(p.join(temp.path, 'other', 'otzaria.exe')), isNull);
   });
 
+  test('semanticFromMirror נקרא רק כמספר', () async {
+    write('{"semanticFromMirror":1,"semanticVectorFamilies":["vectors"]}');
+    expect((await OtzariaCapabilities.read(temp.path))?.semanticFromMirror, 1);
+    write('{"semanticFromMirror":"1"}');
+    expect(
+      (await OtzariaCapabilities.read(temp.path))?.semanticFromMirror,
+      isNull,
+    );
+    write('{}');
+    expect(
+      (await OtzariaCapabilities.read(temp.path))?.semanticFromMirror,
+      isNull,
+    );
+  });
+
   test('משפחות הוקטורים נקראות בזהירות', () async {
     write('{"semanticVectorFamilies":["vectors-windows",3,"","vectors"]}');
     final caps = await OtzariaCapabilities.read(temp.path);
