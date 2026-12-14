@@ -72,6 +72,12 @@ class CompanionAssetsMirror {
   static const String catalogVersionFileName = 'version.txt';
   static const String dictionaryFileName = 'lexical.db';
 
+  /// סדר ההעדפה של `DatabaseConstants.lexicalReleaseAssetFileNames` באוצריא.
+  static const List<String> dictionaryAssetNames = [
+    'lexical-v2.db',
+    dictionaryFileName,
+  ];
+
   final http.Client _httpClient;
   final bool _ownsClient;
   late final PatchDownloader _downloader;
@@ -501,15 +507,14 @@ class CompanionAssetsMirror {
     final strings = AppL10n.strings.libraryDomain;
     final json = await _getJson(dictionaryReleaseApi);
     final tag = (json['tag_name'] as String?)?.trim();
-    // סדר ההעדפה של `DatabaseConstants.lexicalReleaseAssetFileNames` באוצריא.
     final assets = _assetList(json);
-    final asset = ['lexical-v2.db', dictionaryFileName]
-        .map(
-          (name) =>
-              assets.where((a) => a.downloadUrl.endsWith('/$name')).firstOrNull,
-        )
-        .whereType<_GithubAssetRef>()
-        .firstOrNull;
+    String? assetName;
+    _GithubAssetRef? asset;
+    for (final name in dictionaryAssetNames) {
+      asset = assets.where((a) => a.downloadUrl.endsWith('/$name')).firstOrNull;
+      assetName = name;
+      if (asset != null) break;
+    }
     if (tag == null || tag.isEmpty || asset == null) {
       throw StateError(
         strings.companionAssetMissingInRelease(strings.companionDictionaryName),
@@ -528,6 +533,8 @@ class CompanionAssetsMirror {
         size: asset.size,
         tag: tag,
         sha256: asset.sha256,
+        assetName: assetName,
+        publishedAt: _publishedAt(json),
       ),
     );
   }
@@ -560,9 +567,16 @@ class CompanionAssetsMirror {
         size: asset.size,
         tag: tag,
         sha256: asset.sha256,
+        publishedAt: _publishedAt(json),
       ),
     );
   }
+
+  static String? _publishedAt(Map<String, dynamic> release) =>
+      switch (release['published_at']) {
+        final String at when DateTime.tryParse(at) != null => at,
+        _ => null,
+      };
 
   /// הקובץ הגולמי ב-`main`: אין לו digest ואין כתובת API, ולכן נקרא בכל ריצה
   /// ונכתב רק כשהתוכן השתנה. תוכן שאוצריא תדחה (`AuthorBiographyLinks.decode`)

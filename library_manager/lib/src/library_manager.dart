@@ -703,8 +703,6 @@ class LibraryManager {
         isCancelled: isCancelled,
       );
     }
-    // Last, so the index lists the companions and notes this run brought.
-    await writeMirrorApiIndex();
 
     // Under a limit the vectors follow the library the drive now reaches, not
     // the base full DB; the light check then reads the same answer back.
@@ -712,110 +710,116 @@ class LibraryManager {
     // A library is reached but which release's content it is stays unproven —
     // never the same as "nothing to fetch".
     var targetUnknown = false;
-    if (readable != null && !(isCancelled?.call() ?? false)) {
-      final schema = readable.readableSchema;
-      final reach = readable.newestReadableVersion == null
-          ? null
-          : await _mirroredReach(schema, fromVersion: fromVersion);
-      if (reach != null && reach.readable > 0) {
-        // Personal mode at its own version knows the number only: a release
-        // is named only when no re-publish leaves the content in doubt.
-        final candidates =
-            OfflineLibraryUpdateDiscovery.eligibleReleases(
-              await readable.fetchReleases(),
-              allowPrerelease: allowPrerelease,
-            ).where(
-              (r) =>
-                  OfflineLibraryUpdateDiscovery.releaseVersionOf(r) ==
-                      reach.readable &&
-                  (r.fullDbAssetFor(maxSchemaVersion: schema) != null ||
-                      r.deltaManifestAssets.isNotEmpty),
-            );
-        readableTag = reach.uncertain
+    try {
+      if (readable != null && !(isCancelled?.call() ?? false)) {
+        final schema = readable.readableSchema;
+        final reach = readable.newestReadableVersion == null
             ? null
-            : reach.tag ??
-                  (candidates.length == 1 ? candidates.single.tag : null);
-        targetUnknown = readableTag == null;
+            : await _mirroredReach(schema, fromVersion: fromVersion);
+        if (reach != null && reach.readable > 0) {
+          // Personal mode at its own version knows the number only: a release
+          // is named only when no re-publish leaves the content in doubt.
+          final candidates =
+              OfflineLibraryUpdateDiscovery.eligibleReleases(
+                await readable.fetchReleases(),
+                allowPrerelease: allowPrerelease,
+              ).where(
+                (r) =>
+                    OfflineLibraryUpdateDiscovery.releaseVersionOf(r) ==
+                        reach.readable &&
+                    (r.fullDbAssetFor(maxSchemaVersion: schema) != null ||
+                        r.deltaManifestAssets.isNotEmpty),
+              );
+          readableTag = reach.uncertain
+              ? null
+              : reach.tag ??
+                    (candidates.length == 1 ? candidates.single.tag : null);
+          targetUnknown = readableTag == null;
+        }
       }
-    }
-    // Nothing readable online means no library for vectors to match.
-    if (storageFailure == null &&
-        includeSemanticSearch &&
-        (readable == null || readableTag != null)) {
-      final semantic =
-          semanticAssetsFactory?.call(_scheduler) ??
-          SemanticSearchAssets(
-            scheduler: _scheduler,
-            removableProbe: _removableProbe,
-            writeProbe: _writeProbe,
-            mirrorReadOnly: mirrorReadOnly,
+      // Nothing readable online means no library for vectors to match.
+      if (storageFailure == null &&
+          includeSemanticSearch &&
+          (readable == null || readableTag != null)) {
+        final semantic =
+            semanticAssetsFactory?.call(_scheduler) ??
+            SemanticSearchAssets(
+              scheduler: _scheduler,
+              removableProbe: _removableProbe,
+              writeProbe: _writeProbe,
+              mirrorReadOnly: mirrorReadOnly,
+            );
+        try {
+          String? tag;
+          if (readable != null) {
+            tag = readableTag;
+          } else if (exported) {
+            final discovery = await OfflineLibraryUpdateDiscovery(
+              supportedDbSchemaVersion: kSupportedDbSchemaVersion,
+              client: await _resolveSource(),
+            ).discover(allowPrerelease: allowPrerelease);
+            tag = discovery.newestReleaseTag;
+          } else {
+            final latest = _latestOnline(await _cloudClient.fetchReleases());
+            _onlineLibraryTag = latest?.tag;
+            tag = latest?.tag;
+          }
+          if (tag == null) {
+            throw StateError(
+              AppL10n.strings.libraryDomain.companionsMirrorMissing,
+            );
+          }
+          final releases = _cloudClient.lastFetchedReleases ?? const [];
+          await semantic.sync(
+            mirrorDir: semanticMirrorDir,
+            libraryTag: tag,
+            // The online machine's Otzaria fetches its vectors itself.
+            fleet: await _semanticFleet(),
+            libraryTagFor: (version) => _libraryTagFor(releases, version),
+            onStage: onStage,
+            onBytesProgress: (received, total) {
+              semanticReported = true;
+              semanticBytes!.report(received, total);
+            },
+            isCancelled: stopRequested,
           );
-      try {
-        String? tag;
-        if (readable != null) {
-          tag = readableTag;
-        } else if (exported) {
-          final discovery = await OfflineLibraryUpdateDiscovery(
-            supportedDbSchemaVersion: kSupportedDbSchemaVersion,
-            client: await _resolveSource(),
-          ).discover(allowPrerelease: allowPrerelease);
-          tag = discovery.newestReleaseTag;
-        } else {
-          final latest = _latestOnline(await _cloudClient.fetchReleases());
-          _onlineLibraryTag = latest?.tag;
-          tag = latest?.tag;
+        } catch (e, stack) {
+          if (e is PatchDownloadCancelled || (isCancelled?.call() ?? false)) {
+            rethrow;
+          }
+          final damaged = storageCorruptFromUpstream(e);
+          final full = damaged == null ? storageFullFromUpstream(e) : null;
+          if (damaged != null) {
+            storageFailure = (damaged, stack);
+          } else if (full != null) {
+            storageFailure = (
+              !identical(full, e) && full.dir == null && full.message == null
+                  ? StorageFullException(
+                      dir: semanticMirrorDir,
+                      cause: full.cause,
+                    )
+                  : full,
+              stack,
+            );
+          } else {
+            onCompanionWarning?.call(
+              AppL10n.strings.libraryDomain.companionSemanticName,
+              e,
+            );
+          }
+        } finally {
+          semantic.dispose();
         }
-        if (tag == null) {
-          throw StateError(
-            AppL10n.strings.libraryDomain.companionsMirrorMissing,
-          );
-        }
-        final releases = _cloudClient.lastFetchedReleases ?? const [];
-        await semantic.sync(
-          mirrorDir: semanticMirrorDir,
-          libraryTag: tag,
-          // The online machine's Otzaria fetches its vectors itself.
-          fleet: await _semanticFleet(),
-          libraryTagFor: (version) => _libraryTagFor(releases, version),
-          onStage: onStage,
-          onBytesProgress: (received, total) {
-            semanticReported = true;
-            semanticBytes!.report(received, total);
-          },
-          isCancelled: stopRequested,
-        );
-      } catch (e, stack) {
-        if (e is PatchDownloadCancelled || (isCancelled?.call() ?? false)) {
-          rethrow;
-        }
-        final damaged = storageCorruptFromUpstream(e);
-        final full = damaged == null ? storageFullFromUpstream(e) : null;
-        if (damaged != null) {
-          storageFailure = (damaged, stack);
-        } else if (full != null) {
-          storageFailure = (
-            !identical(full, e) && full.dir == null && full.message == null
-                ? StorageFullException(
-                    dir: semanticMirrorDir,
-                    cause: full.cause,
-                  )
-                : full,
-            stack,
-          );
-        } else {
-          onCompanionWarning?.call(
-            AppL10n.strings.libraryDomain.companionSemanticName,
-            e,
-          );
-        }
-      } finally {
-        semantic.dispose();
       }
-    }
-    if (!semanticReported &&
-        storageFailure == null &&
-        !(isCancelled?.call() ?? false)) {
-      semanticBytes?.report(0, 0);
+      if (!semanticReported &&
+          storageFailure == null &&
+          !(isCancelled?.call() ?? false)) {
+        semanticBytes?.report(0, 0);
+      }
+    } finally {
+      // Last, and on a cancel too: the index lists what this run brought, and
+      // a half-synced vectors set is left out by its own checks.
+      await writeMirrorApiIndex();
     }
     // Saved last: a cancel restores the mirror but not this file.
     if (readable != null &&
@@ -1892,6 +1896,11 @@ class LibraryManager {
       mirroredCompanions: companions.mirrored,
       semanticPending: semanticPending,
       semanticConsentGranted: settings?.searchFeedbackGranted ?? false,
+      semanticByOtzaria:
+          semanticPending &&
+          semanticStatus.otzariaCanUpdate &&
+          (settings?.searchFeedbackGranted ?? false) &&
+          await _otzariaUpdatesSemantic(locator, support),
       semanticStatus: semanticStatus,
       semanticIncompatibility: semanticIncompatibility,
       mirrorDownloadIncomplete: mirrorDownloadIncomplete,
@@ -1953,6 +1962,21 @@ class LibraryManager {
       launchPath: launch,
       installedVersion: await _otzariaAppVersion?.call(),
     );
+  }
+
+  /// The installed app's own, current capabilities declare it updates its
+  /// smart search from the drive.
+  Future<bool> _otzariaUpdatesSemantic(
+    LibraryDbLocator locator,
+    SemanticAppSupport support,
+  ) async {
+    if (support.basis != SemanticSupportBasis.declared) return false;
+    final root = await locator.otzariaSettingsRoot(
+      await locator.otzariaLaunchPath?.call(),
+    );
+    if (root == null) return false;
+    return ((await OtzariaCapabilities.read(root))?.semanticFromMirror ?? 0) >=
+        1;
   }
 
   /// Recorded machines and any new generation the drive's installers read.

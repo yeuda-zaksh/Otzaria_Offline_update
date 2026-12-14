@@ -28,6 +28,14 @@ export 'semantic_vectors_plan.dart';
 
 typedef SemanticAsset = ({String name, int size, String sha256});
 
+/// A base set the drive holds: its release, manifest and model.
+typedef SemanticMirrorBase = ({
+  String releaseTag,
+  String libraryTag,
+  SemanticAsset manifest,
+  SemanticModelSpec model,
+});
+
 /// Everything that differs between two model generations: where the model
 /// lives, what it must be called, what the vectors' manifest must name.
 class SemanticModelSpec {
@@ -2337,6 +2345,19 @@ class SemanticSearchAssets {
     );
   }
 
+  /// The base sets `semantic.json` names; a chain is left out, since only
+  /// its deltas are on the drive.
+  Future<List<SemanticMirrorBase>> mirroredBases(String mirrorDir) async => [
+    for (final meta in await _allMetadata(mirrorDir))
+      if (!meta.chain)
+        (
+          releaseTag: meta.units.single.releaseTag,
+          libraryTag: meta.libraryTag,
+          manifest: meta.base,
+          model: _spec(meta.generation),
+        ),
+  ];
+
   /// The library version the drive holds smart-search data for.
   Future<int?> mirroredVersion(String mirrorDir) async =>
       (await _allMetadata(mirrorDir)).firstOrNull?.libraryVersion;
@@ -2582,6 +2603,7 @@ class SemanticSearchAssets {
       Set<SmartSearchPart> missing = const {},
       Set<SmartSearchPart> present = const {},
       Object? incompatibility,
+      bool otzariaCanUpdate = false,
     }) => SmartSearchStatus(
       state: state,
       reason: reason,
@@ -2599,6 +2621,7 @@ class SemanticSearchAssets {
       present: present,
       incompatibility: incompatibility,
       proofKey: key(meta),
+      otzariaCanUpdate: otzariaCanUpdate,
     );
     if (generation == null) {
       return status(
@@ -2748,6 +2771,16 @@ class SemanticSearchAssets {
         meta: meta,
         missing: missing,
         present: present,
+        otzariaCanUpdate:
+            missing.length == 1 &&
+            missing.contains(SmartSearchPart.vectors) &&
+            !meta.chain &&
+            live != null &&
+            live.markerConsistent &&
+            live.familyId == spec.familyId &&
+            live.windows == meta.windows &&
+            live.windows == support.windows &&
+            live.libraryVersion < meta.libraryVersion,
       );
     }
     return status(

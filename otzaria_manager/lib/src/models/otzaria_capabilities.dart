@@ -80,6 +80,7 @@ class OtzariaCapabilities {
     this.reportsQueueFormat,
     this.pluginInstallResults,
     this.semanticVectorFamilies,
+    this.semanticFromMirror,
     this.writtenAt,
   });
 
@@ -110,6 +111,10 @@ class OtzariaCapabilities {
 
   /// Vector release-tag prefixes Otzaria installs, preferred first.
   final List<String>? semanticVectorFamilies;
+
+  /// `>= 1`: Otzaria updates an installed smart-search set from the drive
+  /// itself (`library/update-from-mirror`); it never installs a first one.
+  final int? semanticFromMirror;
   final DateTime? writtenAt;
 
   static OtzariaCapabilities? fromJson(Object? json) {
@@ -138,6 +143,7 @@ class OtzariaCapabilities {
       reportsQueueFormat: field<int>('reportsQueueFormat'),
       pluginInstallResults: field<int>('pluginInstallResults'),
       semanticVectorFamilies: _strings(json['semanticVectorFamilies']),
+      semanticFromMirror: field<int>('semanticFromMirror'),
       writtenAt: writtenAt == null ? null : DateTime.tryParse(writtenAt),
     );
   }

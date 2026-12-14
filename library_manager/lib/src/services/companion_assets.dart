@@ -19,6 +19,8 @@ class CompanionMirrorEntry {
     this.sha256,
     this.version,
     this.compressed = false,
+    this.assetName,
+    this.publishedAt,
   });
 
   final String fileName;
@@ -29,6 +31,12 @@ class CompanionMirrorEntry {
 
   /// `true` כשהקובץ במראה דחוס ב-zstd ויש לחלץ אותו בהתקנה.
   final bool compressed;
+
+  /// שם הנכס ב-release כשהוא שונה מ-[fileName] (המילון: `lexical-v2.db`).
+  final String? assetName;
+
+  /// `published_at` של ה-release, כפי ש-GitHub החזיר אותו.
+  final String? publishedAt;
 
   /// הערך שנכתב לסימון הגרסה אצל אוצריא — digest אם יש, אחרת התג. זהה
   /// לכלל ב-`CompanionAssetsService._ensureTalmud`.
@@ -41,6 +49,8 @@ class CompanionMirrorEntry {
     if (sha256 != null) 'sha256': sha256,
     if (version != null) 'version': version,
     if (compressed) 'compressed': true,
+    if (assetName != null) 'assetName': assetName,
+    if (publishedAt != null) 'publishedAt': publishedAt,
   };
 
   factory CompanionMirrorEntry.fromJson(Map<String, dynamic> json) {
@@ -51,6 +61,8 @@ class CompanionMirrorEntry {
       sha256: json['sha256'] as String?,
       version: (json['version'] as num?)?.toInt(),
       compressed: (json['compressed'] as bool?) ?? false,
+      assetName: json['assetName'] as String?,
+      publishedAt: json['publishedAt'] as String?,
     );
   }
 }

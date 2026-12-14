@@ -485,7 +485,7 @@ otzaria://library/reindex
 תיאור סטטי בצורת GitHub API, שאוצריא קוראת דרך
 `otzaria://library/update-from-mirror` ומעדכנת ממנו את הספרייה בקוד העדכון
 הרגיל שלה. הוא נגזר תמיד מהקבצים שבכונן ואינו מקור אמת: `library/releases.json`,
-`companions/companions.json` והערות `library/changes/`.
+`companions/companions.json`, `semantic/semantic.json` והערות `library/changes/`.
 
 - **מה נכנס:** נכס שקובצו בכונן בגודל שנרשם. מניפסט JSON שגודלו לא נרשם (0,
   כפי שהמייצא שומר מניפסטים) נכנס בגודלו בכונן, אם הוא קטן (עד 1MiB) ותקין.
@@ -500,7 +500,7 @@ otzaria://library/reindex
 - **טריות:** `LibraryManager` מוחק את האינדקס לפני כל ייצוא (המייצא משנה נכסים
   לפני `releases.json`); הכותב מוחק אותו ראשון, כותב אותו אחרון, ומוחק בכל
   כשל. תחת `source.libraryReleases` נרשמים גודל ו-sha256 של
-  `library/releases.json` (וכך גם `companionsManifest` ו-`changesNotes`), ו-`MirrorApiIndexWriter.isCurrent` משווה אליהם —
+  `library/releases.json` (וכך גם `companionsManifest`, `semanticManifest` ו-`changesNotes`), ו-`MirrorApiIndexWriter.isCurrent` משווה אליהם —
   הצד שמעביר את העדכון לאוצריא חייב לקרוא לו לפני כן.
 - **נלווים:** לכל אחד מארבעת המאגרים שאוצריא קוראת (`Otzaria/otzaria-library`
   — תלמוד, `Otzaria/otzar-HB_catalog` — קטלוג, `Otzaria/SeforimMagicIndexer` —
@@ -509,16 +509,32 @@ otzaria://library/reindex
   באינדקס. ה-digest הוא ה-sha256 מ-`companions.json` (אוצריא כותבת אותו כסימון
   התלמוד), ובהיעדרו הוא מושמט. לקטלוג אין ב-`companions.json` אלא מספר גרסה,
   ולכן התג הוא `v<גרסה>` ו-`version.txt` נגזר ונכתב ל-`api/Otzaria/otzar-HB_catalog/`.
-  תאריכי release אינם ידועים ולכן מושמטים. נכסים: תלמוד `talmud_bavli_latest.tar.zst`,
-  מילון `lexical.db` (גם אם המקור `lexical-v2.db`; אוצריא מתקינה אותו בשם
-  `lexical.db` ממילא), ביוגרפיות `biographies-app.json.gz`. קובץ שחסר או קטוע לא
+  `published_at` נכתב רק למילון ולביוגרפיות, מ-`publishedAt` שב-`companions.json`
+  (נרשם בהורדה מאז שדה זה קיים). נכסים: תלמוד `talmud_bavli_latest.tar.zst`,
+  מילון בשם הנכס שירד (`assetName`: `lexical-v2.db` או `lexical.db`; בלעדיו
+  `lexical.db`), ביוגרפיות `biographies-app.json.gz`. קובץ שחסר או קטוע לא
   נכנס. `releases/tags/<tag>` עונה רק על התג שבכונן (404 לאחרים).
+- **חיפוש חכם:** כל base ב-`semantic/semantic.json` (שרשרת delta נשמטת) הוא
+  release `<תחילית המשפחה><תג הספרייה>` (למשל `vectors-qa491-v40-…`) **בתוך**
+  רשימת `Otzaria/SeforimLibrary`, אחרי release הספרייה שלו ובאותו prerelease;
+  בלי release הספרייה בכונן הוא נשמט, כי אוצריא מוצאת אותו דרך תג הספרייה.
+  `latest` נשאר של הספרייה (גם בנפילה ל-release היציב הראשון), וגילוי
+  העדכונים מתעלם ממנו (אין בו מניפסט patch או DB מלא). הנכסים: המניפסט (נבדק מול ה-sha256 שב-`semantic.json`) וכל קובץ שהוא
+  מונה, כל אחד עם `digest`; שם שאינו שם קובץ פשוט, קובץ חסר או קטוע משמיטים את
+  ה-release כולו. קובצי המודל שבכונן (`semantic/<tag>/<תיקיית המודל>/`, כולל
+  `tokenizer.json.zip`) נכנסים כמפתחות `files` בכתובת ה-release של המודל בלבד.
+  סגמנט יחיד אוצריא קוראת ישירות מהכונן; מפוצל יורד דרך לקוח המראה.
+- **מי מתקין:** אוצריא שקובץ היכולות שלה (העדכני, של ה-exe המותקן) מצהיר
+  `semanticFromMirror >= 1` מעדכנת בעצמה סט מותקן בצורה שהיא מעדיפה שרק גרסת
+  הספרייה שלו ישנה, מ-base בכונן (בלי לראות סט שאוצריא דילגה עליו, תיקון ממתין
+  או מעבר קטלוג); התקנה ראשונה נשארת של הלאנצ'ר.
+  `LibraryUpdateCheckResult.semanticByOtzaria` אומר שזה המצב, כדי שמסירת העדכון לאוצריא לא תתקין את הווקטורים שוב.
 - **קבצים ללא release:** `author_biographies.json` (כתובת `raw.githubusercontent.com`
   ב-`main`) וכל הערת `library/changes/<tag>.md` — בכתובת ההורדה
   `releases/download/<tag>/library-changes.md` של `Otzaria/SeforimLibrary`, כמפתחות
   `files` בלבד, כך שהמייצא (שמוחק נכסים לפי `releases.json`) אינו נוגע בהן.
-- **מתי:** `LibraryManager.writeMirrorApiIndex` רץ אחרי הייצוא, אחרי הנלווים וההערות, אחרי ביטול
-  שהחזיר את המראה (`CancelledDownloadRollback`) ובסוף הורדה שלא הריצה את
+- **מתי:** `LibraryManager.writeMirrorApiIndex` רץ אחרי הייצוא, הנלווים, ההערות
+  והחיפוש החכם (גם כשהוא בוטל או נעצר), אחרי ביטול שהחזיר את המראה (`CancelledDownloadRollback`) ובסוף הורדה שלא הריצה את
   הספרייה. לא בכונן לקריאה בלבד; כשל נרשם ביומן ואינו מכשיל את ההורדה.
 - המטאטא ושורשי הביטול אינם נוגעים בקבצים האלה. מאגר נוסף הוא איבר נוסף ברשימה
   שמועברת ל-`write`; קובצי `files` נוספים ו-`source` נוספים עוברים כפרמטרים בשמם.
