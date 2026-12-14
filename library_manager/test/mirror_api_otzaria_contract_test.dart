@@ -6,6 +6,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:library_manager/library_manager.dart';
 import 'package:path/path.dart' as p;
 
+CompanionReleaseRecord _record(
+  String tag,
+  String at,
+  Map<String, String> assets,
+) => CompanionReleaseRecord(
+  tag: tag,
+  prerelease: false,
+  publishedAt: at,
+  assets: [
+    for (final MapEntry(:key, :value) in assets.entries)
+      CompanionReleaseAsset(
+        name: key,
+        size: value.length,
+        sha256: sha256.convert(utf8.encode(value)).toString(),
+      ),
+  ],
+);
+
 /// כונן לדוגמה, נקרא בכללי `LibraryMirror` ו-`SemanticVectorsReleaseLocator` של
 /// אוצריא; נשמר ב-[fixtureDir] (`UPDATE_MIRROR_API_FIXTURE=1` כותב אותו מחדש).
 void main() {
@@ -112,6 +130,16 @@ void main() {
             sha256: hashOf(dictionary),
             assetName: 'lexical-v2.db',
             publishedAt: '2026-11-20T08:00:00Z',
+            history: [
+              _record('v2026.11.20', '2026-11-20T08:00:00Z', {
+                'lexical-v2.db': 'DICT',
+                'lexical.db': 'DICT-V1',
+              }),
+              _record('v2026.10.02', '2026-10-02T08:00:00Z', {
+                'lexical-v2.db': 'DICT-OLD',
+                'lexical.db': 'DICT-OLD-V1',
+              }),
+            ],
           ),
         },
         biographies: CompanionMirrorEntry(
@@ -120,6 +148,14 @@ void main() {
           tag: 'v0.3.0',
           sha256: hashOf(biographies),
           publishedAt: '2026-11-21T07:30:00Z',
+          history: [
+            _record('v0.3.0', '2026-11-21T07:30:00Z', {
+              'biographies-app.json.gz': 'BIO',
+            }),
+            _record('v0.2.0', '2026-09-01T07:30:00Z', {
+              'biographies-app.json.gz': 'BIO-OLD',
+            }),
+          ],
         ),
       ).toJson(),
     );
@@ -308,7 +344,7 @@ void main() {
     test('dictionary and biographies: digest, name and date', () {
       final dictionary = releasesOf(
         MirrorApiIndexWriter.dictionaryRepositorySlug,
-      ).single;
+      ).first;
       // MagicDictionaryDownloader: the first of lexical-v2.db, lexical.db.
       final asset = (dictionary['assets'] as List)
           .cast<Map<String, dynamic>>()
@@ -329,10 +365,72 @@ void main() {
 
       final bio = releasesOf(
         MirrorApiIndexWriter.biographiesRepositorySlug,
-      ).single;
+      ).first;
       final bioAsset = (bio['assets'] as List).single as Map<String, dynamic>;
       expect(digestOf(bioAsset), hashOf(utf8.encode('BIO')));
       expect(bio['published_at'], '2026-11-21T07:30:00.000Z');
+    });
+
+    test('history: the digests Otzaria orders by, and nothing to download', () {
+      // MagicDictionaryDownloader / BiographiesDownloader.fetchReleases pick
+      // an asset by the end of its URL and read its digest and published_at.
+      Map<String, String?> digests(String slug, String name) => {
+        for (final r in releasesOf(slug))
+          r['tag_name'] as String: [
+            for (final a in (r['assets'] as List).cast<Map<String, dynamic>>())
+              if ((a['browser_download_url'] as String).endsWith('/$name'))
+                digestOf(a),
+          ].firstOrNull,
+      };
+      expect(
+        digests(MirrorApiIndexWriter.dictionaryRepositorySlug, 'lexical-v2.db'),
+        {
+          'v2026.11.20': hashOf(utf8.encode('DICT')),
+          'v2026.10.02': hashOf(utf8.encode('DICT-OLD')),
+        },
+      );
+      expect(
+        digests(MirrorApiIndexWriter.dictionaryRepositorySlug, 'lexical.db'),
+        {
+          'v2026.11.20': hashOf(utf8.encode('DICT-V1')),
+          'v2026.10.02': hashOf(utf8.encode('DICT-OLD-V1')),
+        },
+      );
+      expect(
+        digests(
+          MirrorApiIndexWriter.biographiesRepositorySlug,
+          'biographies-app.json.gz',
+        ),
+        {
+          'v0.3.0': hashOf(utf8.encode('BIO')),
+          'v0.2.0': hashOf(utf8.encode('BIO-OLD')),
+        },
+      );
+      for (final slug in [
+        MirrorApiIndexWriter.dictionaryRepositorySlug,
+        MirrorApiIndexWriter.biographiesRepositorySlug,
+      ]) {
+        final releases = releasesOf(slug);
+        final latest =
+            ((index['repositories'] as Map)[slug] as Map)['latest'] as String;
+        expect(releases.first['tag_name'], latest);
+        final dates = [for (final r in releases) r['published_at'] as String];
+        expect(dates.toList()..sort((a, b) => b.compareTo(a)), dates);
+        for (final release in releases) {
+          for (final a in (release['assets'] as List).cast<Map>()) {
+            final url = a['browser_download_url'] as String;
+            // Only the current release has a file on the drive.
+            final onDrive = files.containsKey(urlKey(Uri.parse(url)));
+            expect(
+              onDrive,
+              release['tag_name'] == latest &&
+                  (url.endsWith('/lexical-v2.db') ||
+                      url.endsWith('/biographies-app.json.gz')),
+              reason: url,
+            );
+          }
+        }
+      }
     });
   });
 }
