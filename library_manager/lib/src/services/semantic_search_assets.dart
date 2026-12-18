@@ -27,6 +27,16 @@ part 'semantic_search_assets_model.dart';
 part 'semantic_search_assets_release.dart';
 part 'semantic_search_assets_native_engine.dart';
 
+/// The vectors base the drive holds: its release and its manifest asset.
+typedef SemanticMirrorBase = ({
+  String releaseTag,
+  String libraryTag,
+  String vectorsFolder,
+  int libraryVersion,
+  String identityDigest,
+  SemanticAsset manifest,
+});
+
 class SemanticSearchAssets {
   SemanticSearchAssets({
     http.Client? httpClient,
@@ -1058,6 +1068,61 @@ class SemanticSearchAssets {
       identityDigest: digest,
       vectorsFolder: vectorsFolder,
     );
+  }
+
+  /// The vectors base the drive holds, for the mirror API index; `null` when
+  /// there is none or `semantic.json` cannot be read.
+  Future<SemanticMirrorBase?> mirroredBase(String mirrorDir) async {
+    final meta = (await _readDrive(mirrorDir)).meta;
+    if (meta == null) return null;
+    return (
+      releaseTag: meta.releaseTag,
+      libraryTag: meta.libraryTag,
+      vectorsFolder: meta.vectorsFolder,
+      libraryVersion: meta.libraryVersion,
+      identityDigest: meta.identityDigest,
+      manifest: meta.base,
+    );
+  }
+
+  /// Why the launcher itself would refuse this vectors [manifest], or `null`.
+  /// The model is compared only when the drive holds a catalogue for it.
+  String? mirroredManifestProblem(
+    String mirrorDir,
+    SemanticMirrorBase base,
+    Object? manifest,
+  ) {
+    final profile = _catalogStore(mirrorDir).load()?.preferred;
+    final spec = profile == null
+        ? null
+        : SemanticModelSpec.fromProfile(profile);
+    try {
+      if (spec != null && base.releaseTag.startsWith(spec.releasePrefix)) {
+        final parsed = _vectors(
+          manifest,
+          tag: base.libraryTag,
+          version: base.libraryVersion,
+          spec: spec,
+        );
+        return parsed.identityDigest == base.identityDigest
+            ? null
+            : 'identityDigest differs from semantic.json';
+      }
+    } on FormatException {
+      return 'not a manifest the launcher accepts';
+    } on SemanticEngineIncompatibleException {
+      return 'text version the engine does not read';
+    }
+    final segment = manifest is Map ? manifest['segment'] : null;
+    return manifest is Map &&
+            manifest['kind'] == 'base' &&
+            manifest['toLibraryVersion'] == base.libraryVersion &&
+            manifest['libraryReleaseTag'] == base.libraryTag &&
+            manifest['identityDigest'] == base.identityDigest &&
+            segment is Map &&
+            segment['size'] is int
+        ? null
+        : 'kind, version, tag, segment or identityDigest differ from semantic.json';
   }
 
   /// The library version the drive holds smart-search data for.
