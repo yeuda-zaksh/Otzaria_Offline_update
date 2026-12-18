@@ -818,6 +818,18 @@ set is how a large segment fits); only `plans[0]` of `semantic.json` is
 published; Otzaria scans at most 300 releases of a list, and the writer writes
 them all; the hand-off stays centred on a pending DB update.
 
+**Who installs the smart-search vectors on an offline machine is decided by
+the app's own capabilities, never by the launcher's guess.**
+`LibraryUpdateCheckResult.semanticByOtzaria` is true only when the vectors
+alone are behind, an installed set of the drive's family is older than the
+drive's base, consent is granted, and the capabilities file of *this exact
+build* (`exePath`, `appVersion`, `buildNumber`) declares
+`semanticFromMirror >= 1`. A first install is always the launcher's. The flag
+changes nothing by itself: skipping the launcher's own install is safe only
+after a hand-off to Otzaria has run, because nothing else makes Otzaria read
+the drive. `OtzariaCapabilities.declaresSemanticFromMirror`,
+`semantic_otzaria_update_test.dart`.
+
 **What goes into the mirror is decided by how long the update will take on the
 *offline* machine, not by which files are smaller.** A patch pays a full-database
 hash scan **per chain** on top of the apply; the full route is one decompress.
