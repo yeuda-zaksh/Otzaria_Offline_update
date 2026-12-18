@@ -92,9 +92,8 @@ class SmartSearchStatus {
   /// change; a cached "all clear" is only valid for the same key.
   final String proofKey;
 
-  /// Only the vectors are behind, on the family the drive holds, and the
-  /// installed set is older than the drive's base: the shape Otzaria's own
-  /// update from the drive accepts.
+  /// Only the vectors are behind, an installed set of the drive's family is
+  /// older than its base: what Otzaria's own update accepts.
   final bool otzariaCanUpdate;
 
   /// The only state in which nothing remains to do.
