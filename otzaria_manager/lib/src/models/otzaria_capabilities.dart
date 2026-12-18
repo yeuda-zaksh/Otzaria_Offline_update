@@ -36,6 +36,7 @@ class OtzariaCapabilities {
     this.libraryDbPath,
     this.reportsQueueFormat,
     this.pluginInstallResults,
+    this.semanticFromMirror,
     this.writtenAt,
   });
 
@@ -64,6 +65,10 @@ class OtzariaCapabilities {
   final int? reportsQueueFormat;
   final int? pluginInstallResults;
 
+  /// `>= 1`: Otzaria updates an installed smart-search set from the drive
+  /// itself (`library/update-from-mirror`); it never installs a first one.
+  final int? semanticFromMirror;
+
   final DateTime? writtenAt;
 
   static OtzariaCapabilities? fromJson(Object? json) {
@@ -91,6 +96,7 @@ class OtzariaCapabilities {
       libraryDbPath: text('libraryDbPath'),
       reportsQueueFormat: field<int>('reportsQueueFormat'),
       pluginInstallResults: field<int>('pluginInstallResults'),
+      semanticFromMirror: field<int>('semanticFromMirror'),
       writtenAt: writtenAt == null ? null : DateTime.tryParse(writtenAt),
     );
   }
@@ -114,6 +120,35 @@ class OtzariaCapabilities {
     final version = installedVersion ?? trusted?.appVersion;
     if (version == null || _numericParts(version).isEmpty) return null;
     return compareAppVersions(version, searchEngine6SinceAppVersion) >= 0;
+  }
+
+  /// Whether the Otzaria at [launchPath] declares that it updates an installed
+  /// smart-search set from the drive. Only a file written by this very build
+  /// speaks for it: an older app's file, left beside a newer one, does not.
+  static bool declaresSemanticFromMirror({
+    OtzariaCapabilities? capabilities,
+    String? launchPath,
+    String? installedVersion,
+  }) {
+    if (capabilities == null ||
+        launchPath == null ||
+        capabilities.exePath == null ||
+        !capabilities.describesExe(launchPath) ||
+        (capabilities.semanticFromMirror ?? 0) < 1) {
+      return false;
+    }
+    if (installedVersion == null) return false;
+    final declared = capabilities.appVersion;
+    if (declared == null ||
+        compareAppVersions(installedVersion, declared) != 0) {
+      return false;
+    }
+    final build = int.tryParse(
+      RegExp(r'\+(\d+)').firstMatch(installedVersion)?.group(1) ?? '',
+    );
+    return build == null ||
+        capabilities.buildNumber == null ||
+        capabilities.buildNumber == build;
   }
 
   static OtzariaCapabilities? _parse(List<int> bytes) =>
