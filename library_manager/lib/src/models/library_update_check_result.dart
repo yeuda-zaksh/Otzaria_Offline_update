@@ -63,9 +63,8 @@ class LibraryUpdateCheckResult {
   final bool semanticPending;
   final bool semanticConsentGranted;
 
-  /// The installed Otzaria declares `semanticFromMirror` and would take this
-  /// update itself after a hand-off; `false` leaves the install to the
-  /// launcher. A first install is never Otzaria's.
+  /// Otzaria declares `semanticFromMirror` and would take this update after
+  /// a hand-off; a first install is never its.
   final bool semanticByOtzaria;
 
   /// What the smart-search check found, state by state; `null` = it did not

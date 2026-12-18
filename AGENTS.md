@@ -824,10 +824,19 @@ the app's own capabilities, never by the launcher's guess.**
 alone are behind, an installed set of the drive's family is older than the
 drive's base, consent is granted, and the capabilities file of *this exact
 build* (`exePath`, `appVersion`, `buildNumber`) declares
-`semanticFromMirror >= 1`. A first install is always the launcher's. The flag
-changes nothing by itself: skipping the launcher's own install is safe only
-after a hand-off to Otzaria has run, because nothing else makes Otzaria read
-the drive. `OtzariaCapabilities.declaresSemanticFromMirror`,
+`semanticFromMirror >= 1`. A first install is always the launcher's. The
+launcher cannot see Otzaria's own gate (data enabled, not paused, ONNX, matching
+model), so after a *completed* hand-off the library screen only says Otzaria
+will try, and the tool installs on its next run otherwise
+(`semanticByOtzariaNote`). A hand-off replaces the launcher's apply, so it
+installs no vectors; no hand-off, a missing flag, an old Otzaria, a first install,
+or any hand-off outcome but completed leaves the install as before. The
+hand-off is for a pending DB update only, never for vectors alone. It claims
+the run before its first await and needs an index that matches the drive
+(`LibraryManager.ensureMirrorApiIndexCurrent`: `isCurrent`, else rewrite);
+when that cannot be made true `canUpdateViaOtzaria` is false and the tool
+applies the update itself.
+`OtzariaCapabilities.declaresSemanticFromMirror`,
 `semantic_otzaria_update_test.dart`.
 
 **What goes into the mirror is decided by how long the update will take on the
