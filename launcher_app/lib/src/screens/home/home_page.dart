@@ -24,11 +24,14 @@ class HomeActions {
     this.onUpdateHere = _noop,
     this.onDownload = _noop,
     this.onDownloadSemantic = _noop,
+    this.onSynchronizeAll = _noop,
+    this.onCancelSynchronization = _noop,
     this.onRetryFailedDownloads = _noop,
     this.onLaunch = _noop,
     this.onRecheck = _noop,
     this.onOpenSection = _noopSection,
     this.onOpenNewPlugins = _noop,
+    this.onOpenPluginFilter = _noop,
     this.onOpenSettings = _noop,
     this.onHelp = _noop,
     this.onToggleLanguage = _noop,
@@ -53,6 +56,8 @@ class HomeActions {
 
   /// "חיפוש חכם זמין להורדה" — מוריד בלי לשאול.
   final VoidCallback onDownloadSemantic;
+  final VoidCallback onSynchronizeAll;
+  final VoidCallback onCancelSynchronization;
 
   /// "נסה שוב" בהערה על קבצים שלא ירדו.
   final VoidCallback onRetryFailedDownloads;
@@ -62,6 +67,9 @@ class HomeActions {
 
   /// מהפס שבבית: החנות נפתחת על "חדשים".
   final VoidCallback onOpenNewPlugins;
+
+  /// מהפס של תוספים שממתינים לבחירה: דף סינון ההורדה.
+  final VoidCallback onOpenPluginFilter;
   final VoidCallback onOpenSettings;
   final VoidCallback onHelp;
   final VoidCallback onToggleLanguage;
@@ -145,6 +153,9 @@ class HomePage extends StatelessWidget {
                 ),
             ],
             links: _welcomeLinks(context),
+            syncButton: model.showSynchronizeAll && !model.readOnly
+                ? _synchronizeAllButton(context)
+                : null,
             onDownload: actions.onDownload,
             onHelp: actions.onHelp,
             onAndroid: model.showAndroid
@@ -157,6 +168,8 @@ class HomePage extends StatelessWidget {
         final below = [
           ..._libraryNotices(context),
           if (model.showsNewPlugins) _newPluginsBanner(context),
+          if (model.showsPendingPluginDecisions)
+            _pendingPluginDecisionsBanner(context),
         ];
         final list = Center(
           child: ConstrainedBox(
@@ -174,6 +187,9 @@ class HomePage extends StatelessWidget {
                   actions: actions,
                   narrow: narrow,
                   progress: taskProgress,
+                  syncButton: model.showSynchronizeAll && !model.readOnly
+                      ? _synchronizeAllButton(context)
+                      : null,
                 ),
                 if (below.isNotEmpty) ...[
                   const SizedBox(height: 12),
@@ -207,10 +223,54 @@ class HomePage extends StatelessWidget {
     );
   }
 
+  /// כפתור אחד; ההסבר רק בריחוף. בזמן סנכרון הוא הופך לביטול.
+  Widget _synchronizeAllButton(BuildContext context) {
+    final g = context.strings.guide;
+    final running = model.synchronizingAll;
+    final title = model.synchronizationCancelling
+        ? g.synchronizeAllCancelling
+        : running
+            ? g.synchronizeAllRunning
+            : g.synchronizeAllTitle;
+    return Tooltip(
+      key: ShellKeys.synchronizeAllTooltip,
+      message: '$title\n${g.synchronizeAllBody}',
+      child: running
+          ? ActionButton.neutral(
+              key: ShellKeys.cancelSynchronization,
+              text: g.synchronizeAllCancel,
+              icon: FluentIcons.arrow_sync_24_regular,
+              onPressed: model.canCancelSynchronization
+                  ? actions.onCancelSynchronization
+                  : null,
+            )
+          : ActionButton.neutral(
+              key: ShellKeys.synchronizeAll,
+              text: g.synchronizeAllButton,
+              icon: FluentIcons.arrow_sync_24_regular,
+              onPressed:
+                  model.canSynchronizeAll ? actions.onSynchronizeAll : null,
+            ),
+    );
+  }
+
   List<Widget> _driveNotices(BuildContext context) {
     if (!model.readOnly) return const [];
     final t = context.strings.readOnlyDrive;
     final full = model.driveFull;
+    if (model.mirrorLocked) {
+      return [
+        NoticeBanner(
+          key: ShellKeys.mirrorLockedNotice,
+          leading: const IconTile(
+            icon: FluentIcons.lock_closed_24_regular,
+            tone: IconTileTone.quiet,
+          ),
+          title: t.bannerTitleMirrorLocked,
+          body: t.bannerSubtitleMirrorLocked,
+        ),
+      ];
+    }
     return [
       NoticeBanner(
         key: full ? ShellKeys.driveFullNotice : ShellKeys.readOnlyNotice,
@@ -393,7 +453,7 @@ class HomePage extends StatelessWidget {
       ),
       title: t.introDialogTitle,
       // הנוסח נכתב לדו-שיח; בהודעה הפסקאות מתחברות לאחת.
-      body: (!model.readOnly
+      body: (!model.reportsBlocked
               ? t.introDialogContent
               : model.driveFull
                   ? t.introDialogContentReadOnlyDriveFull
@@ -429,6 +489,28 @@ class HomePage extends StatelessWidget {
       ],
     );
   }
+
+  Widget _pendingPluginDecisionsBanner(BuildContext context) {
+    final t = context.strings.pluginFilter;
+    final names = model.pendingPluginDecisions;
+    const shown = 3;
+    return NoticeBanner(
+      key: const ValueKey('home.pendingPluginDecisions'),
+      kind: NoticeKind.banner,
+      leading: const IconTile(icon: FluentIcons.filter_24_regular),
+      title: t.homePendingTitle(names.length),
+      body: t.homePendingBody(
+        names.take(shown).toList(),
+        names.length > shown ? names.length - shown : 0,
+      ),
+      actions: [
+        ActionButton.ghost(
+          text: t.homePendingButton,
+          onPressed: actions.onOpenPluginFilter,
+        ),
+      ],
+    );
+  }
 }
 
 /// הגיבור מציג את הכלי ברשימה שלו, ושורת המצב לא חוזרת עליו — מלבד אחוז
@@ -457,7 +539,7 @@ String _elsewhereBody(BuildContext context, HomeViewModel m, String from) {
   );
   // כמו בדף הספרייה: בכונן מוגן אין לאן לרשום.
   return m.readOnly
-      ? '$body ${context.strings.pages.libPersonalReadOnly}'
+      ? '$body ${m.mirrorLocked ? context.strings.pages.libPersonalMirrorLocked : context.strings.pages.libPersonalReadOnly}'
       : body;
 }
 
@@ -559,6 +641,18 @@ class _HeroSpec {
 
   /// "המחשב הזה · אוצריא X". במחשב לא מחובר שבכונן שלו אין חדש — בלעדיה.
   final bool eyebrow;
+
+  _HeroSpec withAction(Widget action) => _HeroSpec(
+        title: title,
+        body: body,
+        items: items,
+        total: total,
+        free: free,
+        notes: notes,
+        extra: extra,
+        eyebrow: eyebrow,
+        actions: [...actions, action],
+      );
 }
 
 class _Hero extends StatelessWidget {
@@ -567,12 +661,14 @@ class _Hero extends StatelessWidget {
     required this.actions,
     required this.narrow,
     this.progress,
+    this.syncButton,
   });
 
   final HomeViewModel model;
   final HomeActions actions;
   final bool narrow;
   final Widget? progress;
+  final Widget? syncButton;
 
   HomeGuidance get _g => model.guidance;
 
@@ -581,7 +677,7 @@ class _Hero extends StatelessWidget {
     final pad = narrow
         ? const EdgeInsets.all(24)
         : const EdgeInsets.symmetric(horizontal: 32, vertical: 28);
-    final spec = _withDownload(context, _spec(context));
+    final spec = _withSync(_withDownload(context, _spec(context)));
 
     return Container(
       key: ShellKeys.hero,
@@ -604,6 +700,12 @@ class _Hero extends StatelessWidget {
     );
   }
 
+  _HeroSpec _withSync(_HeroSpec spec) {
+    final button = syncButton;
+    if (button == null) return spec;
+    return spec.withAction(button);
+  }
+
   /// הורדה שאינה מה שהגיבור מציג נשארת נגישה בכפתור משלה.
   _HeroSpec _withDownload(BuildContext context, _HeroSpec spec) {
     final t = context.strings.task;
@@ -613,23 +715,12 @@ class _Hero extends StatelessWidget {
             ? t.showDownloadResult
             : null;
     if (text == null) return spec;
-    return _HeroSpec(
-      title: spec.title,
-      body: spec.body,
-      items: spec.items,
-      total: spec.total,
-      free: spec.free,
-      notes: spec.notes,
-      extra: spec.extra,
-      eyebrow: spec.eyebrow,
-      actions: [
-        ...spec.actions,
-        ActionButton.ghost(
-          key: ShellKeys.heroShowDownload,
-          text: text,
-          onPressed: actions.onShowDownload,
-        ),
-      ],
+    return spec.withAction(
+      ActionButton.ghost(
+        key: ShellKeys.heroShowDownload,
+        text: text,
+        onPressed: actions.onShowDownload,
+      ),
     );
   }
 
@@ -1958,7 +2049,7 @@ class _Tiles extends StatelessWidget {
           m.reportsSending
               ? (StatusKind.working, g.chipReportsSending, null)
               // בכונן מוגן אין איסוף ואין שליחה: שליחה מוחקת מהכונן.
-              : m.readOnly
+              : m.reportsBlocked
                   ? (StatusKind.locked, g.chipReportsLocked, null)
                   : m.reportsToCollect > 0
                       ? (
@@ -1970,9 +2061,7 @@ class _Tiles extends StatelessWidget {
                         )
                       : (
                           StatusKind.updateAvailable,
-                          g.chipReportsToSend(
-                            m.reportsToSend + m.toolReportsPending,
-                          ),
+                          g.chipReportsToSend(m.reportsToSend),
                           FluentIcons.send_16_regular,
                         ),
         ),
@@ -2139,8 +2228,11 @@ class _StatusBar extends StatelessWidget {
                 icon: model.driveFull
                     ? FluentIcons.storage_16_regular
                     : FluentIcons.lock_closed_16_regular,
-                label:
-                    model.driveFull ? g.driveFullSuffix : g.driveReadOnlySuffix,
+                label: model.mirrorLocked
+                    ? g.driveMirrorLockedSuffix
+                    : model.driveFull
+                        ? g.driveFullSuffix
+                        : g.driveReadOnlySuffix,
               ),
             ],
           ],
