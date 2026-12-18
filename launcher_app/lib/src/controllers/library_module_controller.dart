@@ -151,6 +151,11 @@ class LibraryModuleController extends ChangeNotifier
       onlineSemanticNotPublished == null &&
       smartSearchNeedsDriveDownload(semanticStatus);
 
+  /// The installed Otzaria declares that it updates its smart search from the
+  /// drive itself, and would take this update after a hand-off. Nothing in the
+  /// launcher skips its own install on this alone: a hand-off must run first.
+  bool get semanticByOtzaria => _lastCheck?.semanticByOtzaria ?? false;
+
   /// What the last local check found for smart search; `null` = no check.
   SmartSearchStatus? get semanticStatus => _lastCheck?.semanticStatus;
 
