@@ -3971,6 +3971,10 @@ class _LibraryDomain extends LibraryDomainStrings {
   @override
   String get applyInstallingCompanions => 'מתקין קבצים נלווים…';
   @override
+  String get semanticByOtzariaNote =>
+      'אוצריא מעדכנת את החיפוש החכם בעצמה מהכונן, והכלי לא יתקין אותו עכשיו';
+
+  @override
   String get handoffWaitingForUser => 'ממתין לאישור בחלון של אוצריא';
   @override
   String get handoffRunning =>

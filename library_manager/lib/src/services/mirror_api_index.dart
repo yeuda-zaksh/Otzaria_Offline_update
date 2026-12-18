@@ -133,6 +133,7 @@ class MirrorApiIndexWriter {
       '${CompanionAssetsMirror.biographyLinksFileName}';
   static const int formatVersion = 1;
   static const int _maxUnsizedJsonBytes = 1024 * 1024;
+  static const int _maxJsonBytes = 16 * 1024 * 1024;
   static const int _maxVectorsManifestBytes = 16 * 1024 * 1024;
 
   static final RegExp _slug = RegExp(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$');
@@ -165,9 +166,8 @@ class MirrorApiIndexWriter {
         sha256: sha256.convert(bytes).toString(),
       );
 
-  /// `true` רק אם האינדקס נגזר ממה שבכונן עכשיו: `library/releases.json`,
-  /// `companions/companions.json`, `semantic/semantic.json` והערות "מה חדש".
-  /// [mirrorRoot] היא תיקיית `mirror/`. קורא קבצים בלבד ואינו זורק.
+  /// `true` רק אם האינדקס נגזר ממה שבכונן עכשיו (ספרייה, נלווים, חיפוש חכם
+  /// והערות). [mirrorRoot] היא `mirror/`; קורא קבצים בלבד ואינו זורק.
   static Future<bool> isCurrent(String mirrorRoot) async {
     try {
       final index = jsonDecode(
@@ -180,17 +180,17 @@ class MirrorApiIndexWriter {
         final current = {
           librarySourceKey: _fingerprint(
             librarySourceKey,
-            await File(_librarySourcePath(mirrorRoot)).readAsBytes(),
+            await _readJson(File(_librarySourcePath(mirrorRoot))),
           ),
           if (await File(_companionsSourcePath(mirrorRoot)).exists())
             companionsSourceKey: _fingerprint(
               companionsSourceKey,
-              await File(_companionsSourcePath(mirrorRoot)).readAsBytes(),
+              await _readJson(File(_companionsSourcePath(mirrorRoot))),
             ),
           if (await File(_semanticSourcePath(mirrorRoot)).exists())
             semanticSourceKey: _fingerprint(
               semanticSourceKey,
-              await File(_semanticSourcePath(mirrorRoot)).readAsBytes(),
+              await _readJson(File(_semanticSourcePath(mirrorRoot))),
             ),
           ...await _changesSource(mirrorRoot),
         };
@@ -240,9 +240,8 @@ class MirrorApiIndexWriter {
     }
   }
 
-  /// האינדקס נמחק ראשון ונכתב אחרון (אטומית), כדי שלא יתאר קבצים שנכתבו
-  /// חלקית. מאגר בלי releases נשמט; בלי אף מאגר אין אינדקס.
-  /// [files] הם קבצים שנענים לפי כתובת בלבד.
+  /// האינדקס נמחק ראשון ונכתב אחרון (אטומית). מאגר בלי releases נשמט; בלי אף
+  /// מאגר אין אינדקס. [files] נענים לפי כתובת בלבד.
   Future<void> write(
     List<MirrorApiRepository> repositories, {
     List<MirrorApiFile> files = const [],
@@ -320,7 +319,13 @@ class MirrorApiIndexWriter {
     Map<String, Map<String, Object?>> files,
   ) {
     final assets = <Map<String, Object?>>[];
+    final names = <String>{};
     for (final asset in release.assets) {
+      // Windows keeps one of two names that differ only in case.
+      if (!names.add(asset.name.toLowerCase())) {
+        _drop(release.tag, asset.name, 'name repeated in another case');
+        continue;
+      }
       final url =
           'https://github.com/$slug/releases/download/'
           '${Uri.encodeComponent(release.tag)}/'
@@ -376,7 +381,7 @@ class MirrorApiIndexWriter {
         releases: [],
       );
     }
-    final bytes = await manifest.readAsBytes();
+    final bytes = await _readJson(manifest);
     final decoded = jsonDecode(utf8.decode(bytes));
     if (decoded is! Map<String, dynamic> || decoded['releases'] is! List) {
       throw FormatException('unexpected shape of ${manifest.path}');
@@ -424,9 +429,8 @@ class MirrorApiIndexWriter {
   static String get _catalogVersionPath =>
       'api/$catalogRepositorySlug/${CompanionAssetsMirror.catalogVersionFileName}';
 
-  /// מאגרי הנלווים וקובץ הקישורים מתוך `companions/companions.json`: רק קבצים
-  /// שלמים בכונן, release אחד לכל מאגר. מניפסט חסר או פגום משמיט את כולם
-  /// (ללא טביעת מקור, כך שהאינדקס נחשב מיושן) ואינו נוגע בספרייה.
+  /// מאגרי הנלווים מתוך `companions.json`, רק קבצים שלמים. מניפסט חסר או פגום
+  /// משמיט את כולם (האינדקס נחשב מיושן) ואינו נוגע בספרייה.
   Future<MirrorApiDerived> companionsDerived() async {
     const slugs = [
       talmudRepositorySlug,
@@ -437,7 +441,7 @@ class MirrorApiIndexWriter {
     final List<int> bytes;
     final CompanionMirrorManifest manifest;
     try {
-      bytes = await File(_companionsSourcePath(mirrorRoot)).readAsBytes();
+      bytes = await _readJson(File(_companionsSourcePath(mirrorRoot)));
       final decoded = jsonDecode(utf8.decode(bytes));
       if (decoded is! Map<String, dynamic>) {
         throw const FormatException('not an object');
@@ -651,7 +655,9 @@ class MirrorApiIndexWriter {
     }
     final int size;
     try {
-      size = await File(p.join(mirrorRoot, 'companions', fileName)).length();
+      size = await _regularLength(
+        File(p.join(mirrorRoot, 'companions', fileName)),
+      );
     } on FileSystemException {
       return _drop('companions', fileName, 'not on the drive');
     }
@@ -671,13 +677,12 @@ class MirrorApiIndexWriter {
     );
   }
 
-  /// ה-base מ-`semantic/semantic.json` כ-release של הספרייה. סט שקובץ שלו חסר,
-  /// קטוע או בשם לא בטוח נשמט כולו. המודל אינו נכנס: אוצריא מעדכנת רק התקנה
-  /// קיימת, שהמודל שלה כבר אצלה.
+  /// ה-base מ-`semantic.json` כ-release של הספרייה; סט פגום נשמט כולו. המודל
+  /// אינו נכנס: אוצריא מעדכנת רק התקנה קיימת.
   Future<MirrorApiDerived> semanticDerived() async {
     final List<int> bytes;
     try {
-      bytes = await File(_semanticSourcePath(mirrorRoot)).readAsBytes();
+      bytes = await _readJson(File(_semanticSourcePath(mirrorRoot)));
     } on FileSystemException {
       return const MirrorApiDerived();
     }
@@ -711,7 +716,7 @@ class MirrorApiIndexWriter {
     final List<int> bytes;
     try {
       final file = _mirrorFile('$dir/${manifest.name}');
-      if (await file.length() > _maxVectorsManifestBytes) {
+      if (await _regularLength(file) > _maxVectorsManifestBytes) {
         return _drop(tag, manifest.name, 'too large');
       }
       bytes = await file.readAsBytes();
@@ -809,12 +814,28 @@ class MirrorApiIndexWriter {
     );
   }
 
+  /// A link is never followed: Otzaria refuses one inside the mirror.
+  static Future<int> _regularLength(File file) async {
+    if (await FileSystemEntity.type(file.path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      throw FileSystemException('not a regular file', file.path);
+    }
+    return file.length();
+  }
+
+  static Future<List<int>> _readJson(File file) async {
+    if (await _regularLength(file) > _maxJsonBytes) {
+      throw FileSystemException('too large', file.path);
+    }
+    return file.readAsBytes();
+  }
+
   File _mirrorFile(String relative) =>
       File(p.joinAll([mirrorRoot, ...relative.split('/')]));
 
   Future<bool> _hasSize(String relative, int size) async {
     try {
-      return await _mirrorFile(relative).length() == size;
+      return await _regularLength(_mirrorFile(relative)) == size;
     } on FileSystemException {
       return false;
     }
@@ -977,7 +998,7 @@ class MirrorApiIndexWriter {
     final file = File(p.joinAll([mirrorRoot, ...relative.split('/')]));
     final int size;
     try {
-      size = await file.length();
+      size = await _regularLength(file);
     } on FileSystemException {
       return _drop(tag, asset.name, 'not on the drive');
     }

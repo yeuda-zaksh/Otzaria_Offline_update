@@ -913,9 +913,8 @@ class CompanionAssetsMirror {
     return decoded;
   }
 
-  /// מוסיף לרשומה את ה-releases האחרונים של המאגר. תג שלא השתנה משתמש בהיסטוריה
-  /// שכבר בכונן, בלי בקשת API נוספת (המכסה קטנה). כשל משיכה, או רשימה בלי
-  /// release, משאיר את ההיסטוריה הקיימת בלי אזהרה: היא רק מידע לאוצריא.
+  /// תג שלא השתנה שומר את ההיסטוריה שבכונן בלי בקשת API (המכסה קטנה); כשל
+  /// משיכה משאיר אותה בלי אזהרה, כי היא מידע לאוצריא בלבד.
   Future<CompanionMirrorEntry> _withHistory(
     CompanionAsset item,
     CompanionMirrorEntry entry,

@@ -127,9 +127,8 @@ class OtzariaCapabilities {
     return compareAppVersions(version, searchEngine6SinceAppVersion) >= 0;
   }
 
-  /// Whether the Otzaria at [launchPath] declares that it updates an installed
-  /// smart-search set from the drive. Only a file written by this very build
-  /// speaks for it: an older app's file, left beside a newer one, does not.
+  /// Whether the Otzaria at [launchPath] declares it updates an installed
+  /// smart-search set from the drive; only this exact build's file counts.
   static bool declaresSemanticFromMirror({
     OtzariaCapabilities? capabilities,
     String? launchPath,
