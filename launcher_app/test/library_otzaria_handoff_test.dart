@@ -53,6 +53,7 @@ class _Manager extends LibraryManager {
   bool dbUpdate = true;
   bool byOtzaria = false;
   bool indexCurrent = true;
+  Object? indexThrows;
   bool activeDbMatches = true;
   bool preparedDbMatches = true;
   String? probedDataRoot;
@@ -66,8 +67,16 @@ class _Manager extends LibraryManager {
   bool otzariaFinishedUpdate = false;
   int target = 2;
 
+  Completer<void>? indexGate;
+  int indexChecks = 0;
+
   @override
-  Future<bool> ensureMirrorApiIndexCurrent() async => indexCurrent;
+  Future<bool> ensureMirrorApiIndexCurrent() async {
+    indexChecks++;
+    await indexGate?.future;
+    if (indexThrows case final error?) throw error;
+    return indexCurrent;
+  }
 
   @override
   Future<LibraryUpdateCheckResult> checkForUpdate() async {
@@ -295,7 +304,8 @@ void main() {
       await controller.updateViaOtzaria();
     }
 
-    test('מסירה עם הצהרה: ההערה אומרת שאוצריא מעדכנת, והכלי לא מתקין', () async {
+    test('מסירה עם הצהרה: ההערה אומרת שאוצריא מעדכנת, והכלי לא מתקין',
+        () async {
       manager.byOtzaria = true;
       await controller.checkForUpdate();
       await handOff();
@@ -303,11 +313,103 @@ void main() {
       expect(manager.applies, 0);
     });
 
-    test('אינדקס שאי אפשר להתאים לכונן: לא נמסר לאוצריא', () async {
+    test('אינדקס שאי אפשר להתאים: המסלול לא זמין והכלי מחיל בעצמו', () async {
+      manager.indexCurrent = false;
+      expect(await controller.canUpdateViaOtzaria(), isFalse);
+      expect(otzaria.requests, 0);
+    });
+
+    test('אינדקס שנפל אחרי הבדיקה: הודעה אמיתית, בלי "אוצריא לא נפתחה"',
+        () async {
+      expect(await controller.canUpdateViaOtzaria(), isTrue);
       manager.indexCurrent = false;
       expect(await controller.updateViaOtzaria(), LibraryHandoffEnd.failed);
       expect(otzaria.requests, 0);
-      expect(controller.errorMessage, isNotNull);
+      expect(
+        controller.errorMessage,
+        AppL10n.strings.libraryDomain.handoffIndexStale,
+      );
+      expect(controller.isOtzariaUpdating, isFalse);
+    });
+
+    test('קריאה שנייה במקביל לא פוגעת במסירה שכבר רצה', () async {
+      manager.byOtzaria = true;
+      await controller.checkForUpdate();
+      otzaria.reportsToSend = [_report('started'), _report('source_released')];
+      manager.indexGate = Completer<void>();
+      final released = <bool>[];
+      final first = controller.updateViaOtzaria(
+        laterWorkReadsDrive: true,
+        onDriveReleased: released.add,
+      );
+      await until(() => manager.indexChecks > 0);
+      expect(await controller.updateViaOtzaria(), LibraryHandoffEnd.failed);
+      expect(controller.errorMessage, isNull);
+      manager.indexGate!.complete();
+      expect(await first, LibraryHandoffEnd.completed);
+      expect(released, [true]);
+      expect(controller.semanticOpenNote, note());
+    });
+
+    test('כשל בהתאמת האינדקס מאפס את המסירה ולא נשאר "מעדכנת"', () async {
+      manager.indexThrows = StateError('disk');
+      expect(await controller.updateViaOtzaria(), LibraryHandoffEnd.failed);
+      expect(otzaria.requests, 0);
+      expect(controller.isOtzariaUpdating, isFalse);
+      expect(
+        controller.errorMessage,
+        AppL10n.strings.libraryDomain.handoffIndexStale,
+      );
+    });
+
+    test('הכלי נסגר בזמן התאמת האינדקס: אוצריא לא מופעלת', () async {
+      manager.indexGate = Completer<void>();
+      final run = controller.updateViaOtzaria();
+      await until(() => manager.indexChecks > 0);
+      controller.dispose();
+      manager.indexGate!.complete();
+      expect(await run, LibraryHandoffEnd.failed);
+      expect(otzaria.requests, 0);
+      expect(controller.isOtzariaUpdating, isFalse);
+      await build();
+    });
+
+    test('החלה בו-זמנית בזמן בדיקת האינדקס אינה רצה', () async {
+      manager.indexGate = Completer<void>();
+      final run = controller.updateViaOtzaria();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(controller.isOtzariaUpdating, isTrue);
+      await controller.update();
+      expect(manager.applies, 0);
+      manager.indexGate!.complete();
+      await run;
+    });
+
+    for (final (name, outcome) in [
+      ('declined', 'declined'),
+      ('cancelled', 'cancelled'),
+      ('failed', 'failed'),
+      ('busy', 'busy'),
+      ('upToDate', 'upToDate'),
+    ]) {
+      test('תוצאה $name: אין הערה של אוצריא', () async {
+        manager.byOtzaria = true;
+        await controller.checkForUpdate();
+        otzaria.result = _final(outcome);
+        expect(await controller.canUpdateViaOtzaria(), isTrue);
+        await controller.updateViaOtzaria();
+        expect(controller.semanticOpenNote, isNot(note()));
+      });
+    }
+
+    test('החלה מלאה בכלי אחרי מסירה מבטלת את ההערה', () async {
+      manager.byOtzaria = true;
+      await controller.checkForUpdate();
+      await handOff();
+      expect(controller.semanticOpenNote, note());
+      await controller.checkForUpdate();
+      await controller.updateWithFullDownload();
+      expect(controller.semanticOpenNote, isNot(note()));
     });
 
     test('בלי הצהרה: ההערה הרגילה, ולא של אוצריא', () async {
