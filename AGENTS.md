@@ -812,6 +812,12 @@ the author-links file and the "what's new" notes as plain `files` keys, never
 as release assets. It is written after the vectors sync, even when that was
 cancelled, so a download run ends with it. See `library_manager/README.md`.
 
+Known limits, documented and not fixed: a file over the FAT32 4GB limit cannot
+be on the drive, so the writer publishes only what exists (a split `.part-NNN`
+set is how a large segment fits); only `plans[0]` of `semantic.json` is
+published; Otzaria scans at most 300 releases of a list, and the writer writes
+them all; the hand-off stays centred on a pending DB update.
+
 **What goes into the mirror is decided by how long the update will take on the
 *offline* machine, not by which files are smaller.** A patch pays a full-database
 hash scan **per chain** on top of the apply; the full route is one decompress.
