@@ -804,8 +804,9 @@ before `releases.json`, so a stale one offers files that changed under it.
 last, deletes it on failure and records the sha256 of `library/releases.json`,
 `companions/companions.json`, `semantic/semantic.json` and the
 `library/changes/` listing for `isCurrent`, which the hand-off must call. The
-same index also describes the companions (one release each, from
-`companions.json`) and the smart-search base (inside the SeforimLibrary list,
+same index also describes the companions (from `companions.json`; the dictionary
+and biographies also carry their recent `history`, metadata only — a historical
+asset keeps its URL but has no `files` key, so it answers 404) and the smart-search base (inside the SeforimLibrary list,
 never a second repository: the writer throws on a duplicate slug), and serves
 the author-links file and the "what's new" notes as plain `files` keys, never
 as release assets. It is written after the vectors sync, even when that was
