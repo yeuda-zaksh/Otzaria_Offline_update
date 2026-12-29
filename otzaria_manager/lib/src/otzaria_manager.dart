@@ -27,6 +27,7 @@ import 'services/otzaria_installer.dart';
 import 'services/otzaria_launcher.dart';
 import 'services/otzaria_process_closer.dart';
 import 'services/otzaria_release_client.dart';
+import 'services/otzaria_settings_backup.dart';
 import 'services/otzaria_state_store.dart';
 import 'services/running_otzaria_locator.dart';
 import 'services/windows_arch.dart';
@@ -404,6 +405,7 @@ class OtzariaManager {
   Future<OtzariaInstallState> update(
     OtzariaUpdateCheckResult check, {
     bool useWizard = false,
+    bool cleanInstall = false,
     void Function()? onSetupContinuesElsewhere,
     bool Function()? isWaitCancelled,
   }) async {
@@ -415,18 +417,26 @@ class OtzariaManager {
 
     await _refuseIfRunningOnMac();
 
-    final installDir = await _installDirFor(check.currentState);
+    final clean = cleanInstall &&
+        useWizard &&
+        supportsCleanInstall &&
+        check.currentState == null;
+    final installDir =
+        clean ? _cleanInstallDir : await _installDirFor(check.currentState);
+    if (clean) await _backupSettings();
     final state = useWizard &&
             selected.release.installerKind ==
                 OtzariaInstallerKind.windowsSetupExe &&
-            OtzariaInstaller.windowsInstallScopeOf(installDir) !=
-                OtzariaWindowsInstallScope.portable
+            (clean ||
+                OtzariaInstaller.windowsInstallScopeOf(installDir) !=
+                    OtzariaWindowsInstallScope.portable)
         ? await _installer.installWithWizard(
             release: selected.release,
             installerPath: selected.installerPath,
             locateInstalled: (accept) =>
                 _detectInKnownDirs(accept: accept, fresh: true),
             installDir: installDir,
+            cleanInstall: clean,
             onSetupContinuesElsewhere: onSetupContinuesElsewhere,
             isWaitCancelled: isWaitCancelled,
           )
@@ -438,6 +448,25 @@ class OtzariaManager {
           );
     await _saveStateBestEffort(state);
     return state;
+  }
+
+  bool get supportsCleanInstall => _platform == OtzariaTargetPlatform.windows;
+
+  /// ברירת המחדל של מחשב נקי. בלי `/DIR=` המתקין חוזר לתיקייה שנשארה מהתקנה
+  /// שהוסרה (`GetDefaultInstallDir` ב-`otzaria.iss`).
+  String? get _cleanInstallDir {
+    final local = _environment['LOCALAPPDATA'];
+    return local == null ? null : p.join(local, 'Programs', 'Otzaria');
+  }
+
+  Future<void> _backupSettings() async {
+    try {
+      await OtzariaSettingsBackup.create(environment: _environment);
+    } on FileSystemException catch (e) {
+      throw OtzariaUserError(
+        AppL10n.strings.appDomain.settingsBackupFailed(e.toString()),
+      );
+    }
   }
 
   Future<void> _refuseIfRunningOnMac() async {

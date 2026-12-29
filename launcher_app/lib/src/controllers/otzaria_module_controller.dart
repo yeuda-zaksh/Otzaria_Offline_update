@@ -103,6 +103,16 @@ class OtzariaModuleController extends ChangeNotifier
 
   bool installNotDetected = false;
 
+  bool get canCleanInstall {
+    final check = _lastCheck;
+    return _manager.supportsCleanInstall &&
+        check != null &&
+        check.currentState == null &&
+        !check.needsDownload &&
+        currentVersion == null &&
+        status == OtzariaModuleStatus.updateAvailable;
+  }
+
   bool needsElevation = false;
 
   bool hasStaleFullPackage = false;
@@ -387,7 +397,10 @@ class OtzariaModuleController extends ChangeNotifier
     notifyListeners();
   }
 
-  Future<void> install({bool useWizard = true}) async {
+  Future<void> install({
+    bool useWizard = true,
+    bool cleanInstall = false,
+  }) async {
     if (_lastCheck == null || _installing) return;
     if (_refuseWhileLibraryApplies()) return;
     for (var pending = _checkInFlight;
@@ -420,6 +433,7 @@ class OtzariaModuleController extends ChangeNotifier
       final state = await _manager.update(
         check,
         useWizard: useWizard,
+        cleanInstall: cleanInstall,
         onSetupContinuesElsewhere: () {
           installStage = AppL10n.strings.appDomain.setupContinuesElsewhere;
           if (!isDisposed) notifyListeners();
