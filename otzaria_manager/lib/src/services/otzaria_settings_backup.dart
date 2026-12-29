@@ -1,6 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:otzaria_l10n/otzaria_l10n.dart';
 import 'package:path/path.dart' as p;
+
+import '../otzaria_user_error.dart';
 
 /// עותק של נתוני המשתמש של אוצריא לפני "איפוס הגדרות" של המתקין. היעד תחת
 /// `backups`, שהאיפוס משאיר במקומו.
@@ -57,37 +61,111 @@ class OtzariaSettingsBackup {
     final target =
         p.join(roaming, 'otzaria', 'backups', 'before-clean-install-$stamp');
 
+    final library = await _protectedLibrary(p.join(roaming, 'otzaria'));
+    final sources = {
+      for (final source in _sources(environment).entries)
+        if (!_isProtected(source.value, library)) source.key: source.value,
+    };
+    // לפני ההעתקה: קישור אחד מבטל את ההתקנה, ואין טעם בגיבוי.
+    for (final root in sources.values) {
+      await _refuseLinks(root, library);
+    }
+
     var copied = false;
-    for (final source in _sources(environment).entries) {
-      final dir = Directory(source.value);
-      if (!await dir.exists()) continue;
-      final library = await _libraryPaths(source.value);
-      copied = await _copy(dir, p.join(target, source.key), library) || copied;
+    try {
+      for (final source in sources.entries) {
+        final dir = Directory(source.value);
+        if (!await dir.exists()) continue;
+        copied =
+            await _copy(dir, p.join(target, source.key), library) || copied;
+      }
+    } catch (_) {
+      await _deletePartial(target);
+      rethrow;
     }
     return copied ? target : null;
   }
 
-  static Future<List<String>> _libraryPaths(String root) async {
-    final paths = <String>[];
-    for (final name in ['library_path.txt', 'library_database_path.txt']) {
-      final file = File(p.join(root, name));
-      if (!await file.exists()) continue;
-      final value = (await file.readAsString()).trim();
-      if (value.isNotEmpty && !p.equals(value, root)) paths.add(value);
+  /// בדיוק כמו `GetCustomLibraryPath` ב-`otzaria.iss`: הקובץ, ובהיעדרו ההעדפה.
+  static Future<String> _protectedLibrary(String dataRoot) async {
+    var path = await _readText(p.join(dataRoot, 'library_path.txt'));
+    if (path.isEmpty) {
+      final json = await _readText(p.join(dataRoot, 'shared_preferences.json'));
+      try {
+        if (jsonDecode(json) case final Map<String, dynamic> prefs) {
+          final value =
+              prefs['flutter.key-library-path'] ?? prefs['key-library-path'];
+          // `\` בסוף שובר את הפענוח במתקין, והוא אינו מגן על כלום.
+          if (value is String && !value.endsWith(r'\')) path = value;
+        }
+      } on FormatException {
+        // בלי הגנה הכל מגובה.
+      }
     }
-    return paths;
+    return path.endsWith(p.separator)
+        ? path.substring(0, path.length - 1)
+        : path;
+  }
+
+  static Future<String> _readText(String path) async {
+    final file = File(path);
+    if (!await file.exists()) return '';
+    return utf8
+        .decode(await file.readAsBytes(), allowMalformed: true)
+        .replaceFirst('\uFEFF', '')
+        .trim();
+  }
+
+  /// השוואת מחרוזות כמו במתקין; `p.equals` היה מגן גם על מה שהוא מוחק.
+  static bool _isProtected(String path, String library) =>
+      library.isNotEmpty && path.toLowerCase() == library.toLowerCase();
+
+  /// המתקין נכנס לתוך junction ומוחק את היעד, גם בתיקיות שהגיבוי מדלג עליהן.
+  static Future<void> _refuseLinks(String path, String library) async {
+    final type = await FileSystemEntity.type(path, followLinks: false);
+    if (type == FileSystemEntityType.link) {
+      await _refuseDirectoryLink(path);
+    }
+    if (type != FileSystemEntityType.directory) return;
+    await for (final entry in Directory(path).list(followLinks: false)) {
+      if (_isProtected(entry.path, library)) continue;
+      if (_keptByReset.contains(p.basename(entry.path).toLowerCase())) continue;
+      if (entry is Link) {
+        await _refuseDirectoryLink(entry.path);
+      } else if (entry is Directory) {
+        await _refuseLinks(entry.path, library);
+      }
+    }
+  }
+
+  static Future<void> _refuseDirectoryLink(String path) async {
+    if (await FileSystemEntity.type(path) != FileSystemEntityType.directory) {
+      return;
+    }
+    throw OtzariaUserError(
+      AppL10n.strings.appDomain.cleanInstallBlockedByLink(path),
+    );
+  }
+
+  static Future<void> _deletePartial(String target) async {
+    try {
+      final dir = Directory(target);
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } on FileSystemException {
+      // הכשל המקורי חשוב יותר.
+    }
   }
 
   static Future<bool> _copy(
     Directory source,
     String target,
-    List<String> library, {
+    String library, {
     bool atRoot = true,
     bool inBrowser = false,
   }) async {
     var copied = false;
     await for (final entry in source.list(followLinks: false)) {
-      if (library.any((path) => p.equals(path, entry.path))) continue;
+      if (_isProtected(entry.path, library)) continue;
       final destination = p.join(target, p.basename(entry.path));
       if (entry is Directory) {
         final name = p.basename(entry.path).toLowerCase();

@@ -2145,6 +2145,7 @@ abstract class AppDomainStrings {
   String get installerDigestMismatch;
   String installerExitCode(int exitCode, String output);
   String settingsBackupFailed(String error);
+  String cleanInstallBlockedByLink(String path);
   String installerLogTail(String tail);
   String get macAppNotFoundInArchive;
   String macReplaceFailed(String error);

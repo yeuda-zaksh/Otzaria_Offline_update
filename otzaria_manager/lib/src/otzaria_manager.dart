@@ -85,10 +85,13 @@ class OtzariaManager {
     OtzariaArch? Function(String exePath)? exeArchOf,
     List<String>? legacyInstallDirs,
     void Function(FileSystemException error)? onStateNotSaved,
+    void Function(String path)? onSettingsBackup,
+    OtzariaInstaller? installer,
     LibraryMirrorUpdateTiming mirrorUpdateTiming =
         const LibraryMirrorUpdateTiming(),
     Future<bool> Function(String mirrorRoot)? isMirrorIndexReady,
   })  : _onStateNotSaved = onStateNotSaved,
+        _onSettingsBackup = onSettingsBackup,
         _mirrorUpdateTiming = mirrorUpdateTiming,
         _isMirrorIndexReady = isMirrorIndexReady ?? _mirrorIndexExists,
         _mirrorRoot = p.absolute(p.join(dataDir, 'mirror')),
@@ -111,11 +114,12 @@ class OtzariaManager {
     _versionReader = versionReader ?? installedVersionReaderFor(_platform);
     _releaseClient = OtzariaReleaseClient(platform: _platform);
     _changelogClient = OtzariaChangelogClient();
-    _installer = OtzariaInstaller(
-      cacheDir: p.join(mirrorDir, 'installers'),
-      appLocator: _appLocator,
-      versionReader: _versionReader,
-    );
+    _installer = installer ??
+        OtzariaInstaller(
+          cacheDir: p.join(mirrorDir, 'installers'),
+          appLocator: _appLocator,
+          versionReader: _versionReader,
+        );
     _mirror = OtzariaAppMirror(
       mirrorDir: mirrorDir,
       releaseClient: _releaseClient,
@@ -189,6 +193,7 @@ class OtzariaManager {
 
   final OtzariaStateStore _stateStore;
   final void Function(FileSystemException error)? _onStateNotSaved;
+  final void Function(String path)? _onSettingsBackup;
 
   /// The state file is only a cache (see [OtzariaStateStore]); failing to
   /// write it must not fail an install or a detection that already succeeded.
@@ -461,7 +466,9 @@ class OtzariaManager {
 
   Future<void> _backupSettings() async {
     try {
-      await OtzariaSettingsBackup.create(environment: _environment);
+      final path =
+          await OtzariaSettingsBackup.create(environment: _environment);
+      if (path != null) _onSettingsBackup?.call(path);
     } on FileSystemException catch (e) {
       throw OtzariaUserError(
         AppL10n.strings.appDomain.settingsBackupFailed(e.toString()),

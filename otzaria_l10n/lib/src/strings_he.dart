@@ -4025,6 +4025,10 @@ class _AppDomain extends AppDomainStrings {
   String settingsBackupFailed(String error) =>
       'גיבוי ההגדרות הקיימות נכשל, ולכן ההתקנה הנקייה לא התחילה.\n$error';
   @override
+  String cleanInstallBlockedByLink(String path) =>
+      'ההתקנה הנקייה לא התחילה, כי בנתוני אוצריא יש קישור לתיקייה, ואיפוס '
+      'ההגדרות היה מוחק את מה שנמצא ביעד שלו:\n${_ltr(path)}';
+  @override
   String installerLogTail(String tail) => 'סוף יומן ההתקנה:\n$tail';
   @override
   String get macAppNotFoundInArchive =>

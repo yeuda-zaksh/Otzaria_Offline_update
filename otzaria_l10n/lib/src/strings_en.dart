@@ -4268,6 +4268,11 @@ class _AppDomain extends AppDomainStrings {
       'Backing up the existing settings failed, so the clean install did not '
       'start.\n$error';
   @override
+  String cleanInstallBlockedByLink(String path) =>
+      'The clean install did not start: Otzaria\'s data contains a folder '
+      'link, and resetting the settings would delete what it points to:\n'
+      '$path';
+  @override
   String installerLogTail(String tail) => 'End of the installer log:\n$tail';
   @override
   String get macAppNotFoundInArchive =>

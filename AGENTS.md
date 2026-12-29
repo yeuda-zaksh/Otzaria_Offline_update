@@ -1668,6 +1668,8 @@ nothing is detected): leftover folders make `GetDefaultInstallDir` return the ol
 location, so it passes `/DIR=%LOCALAPPDATA%\Programs\Otzaria`, `/CURRENTUSER` and
 `/MERGETASKS=resetsettings` (pre-checked in the wizard), after
 `OtzariaSettingsBackup` copies the user data into the preserved `backups` folder.
+It skips only the library the installer protects (same lookup and string compare as
+`otzaria.iss`) and refuses on any directory link the reset would walk into.
 Choosing "all users" inside the wizard relaunches it without those flags.
 
 **Never return the first `.exe` in the install folder.** `crashpad_handler.exe` ships

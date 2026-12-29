@@ -57,12 +57,17 @@ class OtzariaModuleController extends ChangeNotifier
               runningLocator: runningLocator,
               launcher: launcher,
               onStateNotSaved: logStateNotSaved,
+              onSettingsBackup: logSettingsBackup,
               isMirrorIndexReady: isMirrorIndexReady,
             );
 
   @visibleForTesting
   static void logStateNotSaved(FileSystemException error) =>
       AppLogger.maybeInstance?.warn('שמירת מצב ההתקנה של אוצריא נכשלה: $error');
+
+  @visibleForTesting
+  static void logSettingsBackup(String path) => AppLogger.maybeInstance
+      ?.info('גיבוי נתוני אוצריא לפני התקנה נקייה: $path');
 
   final OtzariaManager _manager;
 
